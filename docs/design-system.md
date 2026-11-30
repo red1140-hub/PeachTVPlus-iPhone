@@ -5,7 +5,7 @@
 > comportement par écran faisant autorité (`../mytv-player/CLAUDE.md` § « Spécification par
 > écran »), traduits en idiomes Apple.
 >
-> **Cible** : iOS/iPadOS **17.0+**, iPhone **et** iPad, TestFlight personnel.
+> **Cible** : iOS/iPadOS **15.0+**, iPhone **et** iPad, TestFlight personnel.
 > **Thème** : **sombre OLED forcé** (noir vrai), lecteur **toujours** sombre.
 > **Langue** : **français exclusivement** (aucun sélecteur). Tout texte via
 > `String(localized:)` / catalogue `.strings` (`fr`) — jamais de littéral en dur.

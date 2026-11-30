@@ -86,7 +86,7 @@ struct SearchView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             VStack(spacing: 0) {
                 searchBar
                 Divider()
@@ -103,7 +103,7 @@ struct SearchView: View {
                 try? await Task.sleep(for: .milliseconds(300))
                 searchFocused = true
             }
-            .onChange(of: vm.query) { _, _ in vm.search() }
+            .onChange(of: vm.query) { _ in vm.search() }
             .fullScreenCover(item: $presentation) { p in
                 PlayerView(request: p.request, onClose: { presentation = nil })
             }

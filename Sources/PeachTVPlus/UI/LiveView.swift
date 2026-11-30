@@ -170,7 +170,7 @@ struct LiveView: View {
     private var columnWidth: CGFloat { hSize == .regular ? 190 : 122 }
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             VStack(spacing: 0) {
                 if !vm.categories.isEmpty {
                     CategoryDropdown(selectedName: vm.selectedCategoryName,
@@ -181,7 +181,7 @@ struct LiveView: View {
                 }
                 content
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navBarHidden()
             .task { await vm.loadInitial() }
             .fullScreenCover(item: $presentation, onDismiss: { vm.refreshState() }) { p in
                 LivePlayerView(channels: vm.channels, startIndex: p.index,
@@ -387,7 +387,7 @@ struct LiveView: View {
     /// Feuille de détails d'une émission : réutilise `EpgProgrammeRow` (horaire, EN COURS,
     /// titre, résumé, **Rattrapage**, **IMDb**). Le rattrapage ferme la feuille et lance le lecteur.
     private func programmeSheet(_ info: ProgrammeInfo) -> some View {
-        NavigationStack {
+        NavStack {
             List {
                 Section {
                     Button {
@@ -408,7 +408,7 @@ struct LiveView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Fermer") { infoProg = nil } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .mediumLargeDetents()
     }
 
     @ViewBuilder private var emptyState: some View {

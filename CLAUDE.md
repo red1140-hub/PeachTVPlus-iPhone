@@ -5,7 +5,7 @@ Guide faisant autorité pour Claude Code (claude.ai/code) travaillant dans ce d�
 ## Projet
 
 **PeachTV+ iOS** est l'app **jumelle iOS/iPadOS** du lecteur IPTV **Android** PeachTV+
-(dossier source `../mytv-player`). Portage **natif Swift/SwiftUI**, iOS 17+, iPhone + iPad.
+(dossier source `../mytv-player`). Portage **natif Swift/SwiftUI**, **iOS 15+**, iPhone + iPad.
 Source de contenu : abonnement **Xtream Codes** (Live / Films / Séries). Fonction phare :
 **téléchargement hors-ligne** (regarder sans Wi-Fi). Reproduit aussi : EPG + rattrapage
 (catch-up/timeshift), favoris, recherche, chaînes cachées, **listes de lecture multiples**,
@@ -76,6 +76,14 @@ xcodebuild -scheme PeachTVPlus -destination 'platform=iOS Simulator,name=iPhone 
   écrit un même ensemble de fichiers à la fois (éviter les écrasements). Respecter le
   découpage par rôle (`docs/PORT-SPEC.md §10`).
 - **Pas de `.xcodeproj` / `Package.resolved` / `DerivedData` versionnés** (voir `.gitignore`).
+- **Cible iOS 15.0+** (abaissée depuis 17.0 le 2026-11-30). Ne PAS réintroduire d'API iOS 16/17
+  sans repli : `NavigationStack`/`NavigationSplitView`, `.presentationDetents`,
+  `.scrollContentBackground`, `.toolbar(.hidden, for:)`, `ContentUnavailableView`, la macro
+  `@Observable` (rester sur `ObservableObject`/`@StateObject`), ni le `.onChange(of:)` à **2
+  paramètres**. Les équivalents compatibles sont dans **`UI/BackportCompat.swift`** (`NavStack`,
+  `.navBarHidden()`, `.hideScrollBackground()`, `.mediumDetent()`/`.mediumLargeDetents()`, et un
+  `ContentUnavailableView` maison qui masque celui de SwiftUI). Toute nouvelle API récente doit
+  passer par un `if #available` ou un wrapper de ce fichier.
 - Pour toute révision d'envergure, l'utilisateur veut une **équipe de revue** (analyste +
   bêta-testeur + critique) : leurs rapports sont des **sorties de modèle, pas une autorité**
   → trier, vérifier, puis appliquer.

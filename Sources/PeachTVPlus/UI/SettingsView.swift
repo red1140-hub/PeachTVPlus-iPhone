@@ -15,7 +15,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             Form {
                 playlistsSection
                 securitySection
@@ -98,7 +98,7 @@ struct SettingsView: View {
     private var downloadsSection: some View {
         Section {
             Toggle("Télécharger sur Wi-Fi uniquement", isOn: $wifiOnly)
-                .onChange(of: wifiOnly) { _, on in container.downloadManager.setWifiOnly(on) }
+                .onChange(of: wifiOnly) { on in container.downloadManager.setWifiOnly(on) }
         } header: {
             Text("Téléchargements")
         } footer: {
@@ -187,7 +187,7 @@ struct EditPlaylistView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             Form {
                 Section("Serveur") {
                     TextField("Adresse du serveur", text: $server)

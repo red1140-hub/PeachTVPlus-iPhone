@@ -93,7 +93,7 @@ struct SeriesListView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             VStack(spacing: 0) {
                 if !vm.categories.isEmpty {
                     CategoryDropdown(selectedName: vm.selectedCategoryName,
@@ -104,7 +104,7 @@ struct SeriesListView: View {
                 }
                 content
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navBarHidden()
             .task { await vm.loadInitial() }
             .onAppear { vm.reloadState() }
         }

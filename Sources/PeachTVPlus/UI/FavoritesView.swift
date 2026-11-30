@@ -53,7 +53,7 @@ struct FavoritesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             Group {
                 if vm.isEmpty {
                     ContentUnavailableView("Aucun favori",

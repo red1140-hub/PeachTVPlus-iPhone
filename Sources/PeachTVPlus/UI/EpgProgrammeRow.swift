@@ -128,16 +128,16 @@ struct MarqueeText: View {
                     GeometryReader { t in
                         Color.clear
                             .onAppear { textWidth = t.size.width }
-                            .onChange(of: t.size.width) { _, v in textWidth = v }
+                            .onChange(of: t.size.width) { v in textWidth = v }
                     }
                 )
                 .offset(x: animate ? -overflow - 10 : 0)
                 .frame(width: geo.size.width, alignment: .leading)
                 .clipped()
                 .onAppear { containerWidth = geo.size.width; restart() }
-                .onChange(of: geo.size.width) { _, v in containerWidth = v; restart() }
-                .onChange(of: textWidth) { _, _ in restart() }
-                .onChange(of: text) { _, _ in restart() }
+                .onChange(of: geo.size.width) { v in containerWidth = v; restart() }
+                .onChange(of: textWidth) { _ in restart() }
+                .onChange(of: text) { _ in restart() }
         }
         .frame(height: 16)
     }

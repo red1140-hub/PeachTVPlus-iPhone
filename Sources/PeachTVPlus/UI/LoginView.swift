@@ -14,7 +14,7 @@ struct LoginView: View {
     @State private var password = ""
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             Form {
                 Section {
                     Image("Logo")

@@ -15,7 +15,7 @@ struct EpgGuideView: View {
     @State private var isLoading = true
 
     var body: some View {
-        NavigationStack {
+        NavStack {
             Group {
                 if isLoading {
                     ProgressView("Chargement du guide…")

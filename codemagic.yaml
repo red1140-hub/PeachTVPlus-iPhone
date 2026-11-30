@@ -17,7 +17,7 @@ workflows:
     environment:
       xcode: "26.6"          # FIGÉ : « latest » dérive et a cassé un build déjà vert
                              # (durcissement autoclosure Xcode 26). Monter ce numéro
-                             # volontairement après avoir validé un build. Déploiement iOS 17.
+                             # volontairement après avoir validé un build. Déploiement iOS 15+.
     triggering:
       events:
         - push

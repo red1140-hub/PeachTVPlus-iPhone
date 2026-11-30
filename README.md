@@ -3,7 +3,7 @@
 App **jumelle iOS/iPadOS** du lecteur IPTV Android **PeachTV+** (`../mytv-player`).
 Portage **natif Swift/SwiftUI**. Source de contenu : abonnement **Xtream Codes**.
 Fonction phare : **téléchargement hors-ligne** (films + épisodes). Cible : **iPhone +
-iPad**, **iOS 17+**. Distribution : **TestFlight (usage personnel)** — architecture tenue
+iPad**, **iOS 15+**. Distribution : **TestFlight (usage personnel)** — architecture tenue
 « App-Store-ready » pour un éventuel passage en public.
 
 > ⚠️ **PeachTV+ Android (`../mytv-player`) est une source de référence EN LECTURE SEULE.**
@@ -24,7 +24,7 @@ On ne versionne que du texte (Swift + YAML). Nom de cible/scheme interne : `Peac
 
 | Besoin | Techno |
 |--------|--------|
-| Langage / UI | Swift 5.10 + SwiftUI (iOS 17) |
+| Langage / UI | Swift 5.10 + SwiftUI (iOS 15+) |
 | Archi | MVVM + Repository, DI par composition (`AppContainer`) |
 | Lecture vidéo | AVPlayer (HLS/mp4) + MobileVLCKit (MPEG-TS, HEVC, AC3) |
 | Téléchargement hors-ligne | `URLSession` background + reprise (HTTP Range) |

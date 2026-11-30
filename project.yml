@@ -7,7 +7,7 @@ name: PeachTVPlus
 options:
   bundleIdPrefix: com.peachtvplus
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "15.0"
   createIntermediateGroups: true
   xcodeVersion: "15.4"
 

@@ -1,6 +1,6 @@
 # Sécurité — PeachTV+ iOS / iPadOS
 
-> Spec de sécurité **actionnable** pour le portage natif **Swift/SwiftUI** (iOS 17+) du
+> Spec de sécurité **actionnable** pour le portage natif **Swift/SwiftUI** (iOS 15+) du
 > lecteur IPTV Android PeachTV+ (client **Xtream Codes**, téléchargement hors-ligne).
 > Référence faisant autorité pour le jalon **M2** (Sécurité) et pour la **revue avant
 > release** (TestFlight, puis futur passage App Store).
