@@ -41,6 +41,15 @@ packages:
   VLCKitSPM:
     url: https://github.com/tylerjonesio/vlckit-spm
     from: "3.6.0"
+  # Google Cast (Chromecast) — SDK iOS = XCFramework binaire, SANS SPM officiel Google.
+  # Wrapper tiers BookBeat « no-bluetooth » (évite NSBluetoothAlwaysUsageDescription), tag
+  # STABLE épinglé EXACT 4.8.4 (SRGSSR/GoogleCastSDK-ios-no-bluetooth n'a que des betas 4.7.x).
+  # Package « GoogleCast », produit « GoogleCast » (static, → target GoogleCastWrapper qui fait
+  # `@_exported import GoogleCast`), binaryTarget = release GitHub .zip (iOS 15+, tranches
+  # ios-arm64 + simulateur arm64/x86_64). Code Swift derrière `#if canImport(GoogleCast)`.
+  GoogleCast:
+    url: https://github.com/BookBeat/GoogleCastSDK-ios-no-bluetooth
+    exactVersion: "4.8.4"
 
 targets:
   PeachTVPlus:
@@ -52,6 +61,8 @@ targets:
       - package: GRDB
       - package: VLCKitSPM
         product: VLCKitSPM
+      - package: GoogleCast
+        product: GoogleCast
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.peachtvplus.app
@@ -60,6 +71,9 @@ targets:
         # `sources` → actool le compile et écrit CFBundleIconName). Sans ce réglage,
         # aucune icône n'est produite (symptôme : app sans icône sur l'écran d'accueil).
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Google Cast : le SDK (catégories ObjC) exige -ObjC à l'édition de liens (consigne Google).
+        # No-op si le framework est dynamique ; évite un « unrecognized selector » au runtime sinon.
+        OTHER_LDFLAGS: "$(inherited) -ObjC"
     info:
       path: Sources/PeachTVPlus/Info.plist
       properties:
@@ -96,6 +110,12 @@ targets:
         # M7 — conformité export : l'app n'utilise que du chiffrement standard (HTTPS/TLS,
         # Keychain), exempté. Déclaré ici pour éviter la question à chaque build TestFlight.
         ITSAppUsesNonExemptEncryption: false
+        # Google Cast — découverte des Chromecast sur le réseau local (mDNS/Bonjour).
+        # Variante SDK sans Bluetooth → PAS de NSBluetoothAlwaysUsageDescription.
+        NSLocalNetworkUsageDescription: "PeachTV+ recherche les appareils Chromecast sur votre réseau local pour y diffuser la vidéo."
+        NSBonjourServices:
+          - _googlecast._tcp
+          - _CC1AD845._googlecast._tcp   # Default Media Receiver (kGCKDefaultMediaReceiverApplicationID) — exigé iOS 14+
 
   PeachTVPlusTests:
     type: bundle.unit-test

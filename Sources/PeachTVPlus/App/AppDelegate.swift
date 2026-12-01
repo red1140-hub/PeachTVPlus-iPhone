@@ -5,6 +5,13 @@ import UIKit
 /// appeler une fois les événements traités (voir `DownloadManager.urlSessionDidFinishEvents`).
 final class AppDelegate: NSObject, UIApplicationDelegate {
 
+    /// Initialise le contexte Google Cast une seule fois (no-op si GoogleCast absent).
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        CastBootstrap.configure()
+        return true
+    }
+
     func application(_ application: UIApplication,
                      handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {

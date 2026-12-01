@@ -22,8 +22,8 @@ enum RedactingLogger {
         // 2) Segments de path : /live|movie|series|timeshift/USER/PASS/ → masque USER et PASS.
         out = replace(
             in: out,
-            pattern: "(?i)(/(?:live|movie|series|timeshift)/)[^/\\s]+/[^/\\s]+/",
-            template: "$1***/***/"
+            pattern: "(?i)(/(?:live|movie|series|timeshift)/)[^/\\s]+/[^/\\s]+(?=/|$)",
+            template: "$1***/***"
         )
         return out
     }

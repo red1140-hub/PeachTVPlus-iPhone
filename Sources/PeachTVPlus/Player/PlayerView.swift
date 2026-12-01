@@ -45,6 +45,8 @@ struct PlayerView: View {
 
     @StateObject private var coordinator = PlaybackCoordinator()
     @StateObject private var volume = SystemVolumeController()
+    @ObservedObject private var cast = CastManager.shared
+    @State private var wasCasting = false
 
     @State private var controlsVisible = true
     @State private var hideWorkItem: DispatchWorkItem?
@@ -102,6 +104,10 @@ struct PlayerView: View {
                     hudOverlay(hud)
                 }
 
+                if cast.isConnected {
+                    CastOverlay(cast: cast)
+                }
+
                 if case let .failed(error) = coordinator.state, !error.isSilent {
                     errorOverlay(error)
                 }
@@ -110,13 +116,33 @@ struct PlayerView: View {
         .statusBarHidden(true)
         .onAppear {
             baselineBrightness = Double(UIScreen.main.brightness)
-            coordinator.play(url: request.url, isLive: request.isLive, profile: request.profile)
+            if cast.isConnected {
+                // Session Cast déjà active (zapping / épisode suivant) : on envoie le nouveau média
+                // au récepteur sans relancer la lecture locale.
+                wasCasting = true
+                cast.loadCurrentMedia(request: request, artworkURL: channelLogoURL)
+            } else {
+                coordinator.play(url: request.url, isLive: request.isLive, profile: request.profile)
+            }
             scheduleAutoHide()
             if request.isLive { showChannelBadgeTemporarily() }
         }
         .onDisappear {
             reportProgress(force: true)
             coordinator.stop()
+            // Fermeture du lecteur : on arrête le média sur le téléviseur (session gardée).
+            if cast.isConnected { cast.stopMedia() }
+        }
+        .onChange(of: cast.state) { newState in
+            if newState == .connected, !wasCasting {
+                wasCasting = true
+                coordinator.pause()
+                cast.loadCurrentMedia(request: request, artworkURL: channelLogoURL)
+            } else if newState != .connected, wasCasting {
+                // Fin de la diffusion : le lecteur local reprend (relance, utile surtout en Direct).
+                wasCasting = false
+                coordinator.play(url: request.url, isLive: request.isLive, profile: request.profile)
+            }
         }
         .onReceive(ticker) { _ in refreshProgress() }
         .onChange(of: coordinator.state) { newState in
@@ -190,6 +216,7 @@ struct PlayerView: View {
             if let episodeControls, !request.isLive { episodeButtons(episodeControls) }
             if !request.isLive { trackMenu }
             airPlayButton
+            if cast.isAvailable { castButton }
             helpButton
 
             if request.isLive, let onShowGuide {
@@ -288,6 +315,13 @@ struct PlayerView: View {
         AirPlayButton()
             .frame(width: 44, height: 44)
             .accessibilityLabel("AirPlay")
+    }
+
+    /// Bouton **Google Cast** (Chromecast), à côté d'AirPlay. Absent si GoogleCast n'est pas dispo.
+    private var castButton: some View {
+        CastButton()
+            .frame(width: 44, height: 44)
+            .accessibilityLabel("Chromecast")
     }
 
     /// Feuille d'aide : rend visibles les gestes « invisibles » du lecteur.
