@@ -326,7 +326,7 @@ struct PlayerView: View {
 
     /// Feuille d'aide : rend visibles les gestes « invisibles » du lecteur.
     private var helpSheet: some View {
-        NavStack {
+        NavigationStack {
             List {
                 Section("Gestes du lecteur") {
                     gestureRow("hand.tap", "Toucher l'écran", "Afficher ou masquer les contrôles")
@@ -343,7 +343,7 @@ struct PlayerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { showHelp = false } } }
         }
-        .mediumDetent()
+        .presentationDetents([.medium])
     }
 
     private func gestureRow(_ icon: String, _ title: String, _ subtitle: String) -> some View {

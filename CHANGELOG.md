@@ -7,7 +7,7 @@ sur le Mac cloud (Codemagic), jamais sur l'appareil tant que la recette TestFlig
 ## [0.1.0] — en préparation (TestFlight / sideload)
 
 Première version complète et fonctionnelle de l'app jumelle iOS/iPadOS de PeachTV+ (Android).
-Portage natif Swift/SwiftUI, iOS 15+, iPhone + iPad. Toutes les briques ci-dessous sont **vertes
+Portage natif Swift/SwiftUI, iOS 17+, iPhone + iPad. Toutes les briques ci-dessous sont **vertes
 en CI**.
 
 ### Ajouté — Réseau & modèles (M1)

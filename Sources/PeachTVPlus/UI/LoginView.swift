@@ -14,7 +14,7 @@ struct LoginView: View {
     @State private var password = ""
 
     var body: some View {
-        NavStack {
+        NavigationStack {
             Form {
                 Section {
                     Image("Logo")
@@ -67,10 +67,8 @@ struct LoginView: View {
             .navigationTitle("PeachTV+")
             .tint(Theme.accent)
             .toolbar {
-                // Le `if` au niveau ToolbarContent (ToolbarContentBuilder.buildIf) est iOS 16+.
-                // On garde un seul ToolbarItem et on conditionne son contenu (ViewBuilder, iOS 13+).
-                ToolbarItem(placement: .cancellationAction) {
-                    if onDone != nil {
+                if onDone != nil {
+                    ToolbarItem(placement: .cancellationAction) {
                         Button("Fermer") { onDone?() }
                     }
                 }

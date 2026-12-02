@@ -15,7 +15,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavStack {
+        NavigationStack {
             Form {
                 playlistsSection
                 securitySection
@@ -187,7 +187,7 @@ struct EditPlaylistView: View {
     }
 
     var body: some View {
-        NavStack {
+        NavigationStack {
             Form {
                 Section("Serveur") {
                     TextField("Adresse du serveur", text: $server)

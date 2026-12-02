@@ -55,7 +55,7 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        NavStack {
+        NavigationStack {
             Group {
                 if vm.isEmpty {
                     ContentUnavailableView("Aucun téléchargement",

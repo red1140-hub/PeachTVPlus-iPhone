@@ -5,7 +5,7 @@ Guide faisant autorité pour Claude Code (claude.ai/code) travaillant dans ce d�
 ## Projet
 
 **PeachTV+ iOS** est l'app **jumelle iOS/iPadOS** du lecteur IPTV **Android** PeachTV+
-(dossier source `../mytv-player`). Portage **natif Swift/SwiftUI**, **iOS 15+**, iPhone + iPad.
+(dossier source `../mytv-player`). Portage **natif Swift/SwiftUI**, **iOS 17+**, iPhone + iPad.
 Source de contenu : abonnement **Xtream Codes** (Live / Films / Séries). Fonction phare :
 **téléchargement hors-ligne** (regarder sans Wi-Fi). Reproduit aussi : EPG + rattrapage
 (catch-up/timeshift), favoris, recherche, chaînes cachées, **listes de lecture multiples**,
@@ -76,17 +76,13 @@ xcodebuild -scheme PeachTVPlus -destination 'platform=iOS Simulator,name=iPhone 
   écrit un même ensemble de fichiers à la fois (éviter les écrasements). Respecter le
   découpage par rôle (`docs/PORT-SPEC.md §10`).
 - **Pas de `.xcodeproj` / `Package.resolved` / `DerivedData` versionnés** (voir `.gitignore`).
-- **Cible iOS 17.0+** (abaissée à 15.0 le 2026-11-30, **puis re-remontée à 17.0 le 2026-12-02** :
-  la rétro-compatibilité iOS 15 est abandonnée, on vise iOS 17+). Les API iOS 16/17
-  (`NavigationStack`/`NavigationSplitView`, `.presentationDetents`, `.scrollContentBackground`,
-  `.toolbar(.hidden, for:)`, `ContentUnavailableView`, `.onChange(of:)` à 2 paramètres,
-  `AVAssetImageGenerator.image(at:)`, `Task.sleep(for:)`, `ContinuousClock`…) sont de nouveau
-  utilisables directement. La macro `@Observable` reste optionnelle (le code existant est en
-  `ObservableObject`/`@StateObject` — ne pas migrer en masse sans raison). **`UI/BackportCompat.swift`**
-  (`NavStack`, `.navBarHidden()`, `.hideScrollBackground()`, `.mediumDetent()`/`.mediumLargeDetents()`,
-  `ContentUnavailableView` maison) et les replis iOS 15 déjà en place (`copyCGImage`, `DispatchTime`,
-  `Task.sleep(nanoseconds:)`, condition dans le `ToolbarItem`) sont désormais **inutiles mais inoffensifs**
-  sur iOS 17 : on les garde tant qu'ils ne gênent pas, nettoyage opportuniste seulement.
+- **Cible iOS 17.0+** (abaissée à 15.0 le 2026-11-30, puis re-remontée à 17.0 le 2026-12-02 :
+  rétro-compatibilité iOS 15 abandonnée). Les replis iOS 15 ont été **retirés** (2026-12-02) :
+  `UI/BackportCompat.swift` supprimé, API iOS 16/17 utilisées directement (`NavigationStack`,
+  `.toolbar(.hidden, for:)`, `.scrollContentBackground`, `.presentationDetents`,
+  `ContentUnavailableView` natif, `AVAssetImageGenerator.image(at:)`, `Task.sleep(for:)`,
+  `ContinuousClock`). La macro `@Observable` reste optionnelle (le code existant est en
+  `ObservableObject`/`@StateObject` — ne pas migrer en masse sans raison).
 - Pour toute révision d'envergure, l'utilisateur veut une **équipe de revue** (analyste +
   bêta-testeur + critique) : leurs rapports sont des **sorties de modèle, pas une autorité**
   → trier, vérifier, puis appliquer.

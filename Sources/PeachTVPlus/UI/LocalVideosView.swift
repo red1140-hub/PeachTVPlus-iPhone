@@ -67,13 +67,13 @@ struct LocalVideosView: View {
     }
 
     var body: some View {
-        NavStack {
+        NavigationStack {
             VStack(spacing: 0) {
                 topBar
                 Divider()
                 content
             }
-            .navBarHidden()
+            .toolbar(.hidden, for: .navigationBar)
             .task { await vm.reload() }
             .sheet(item: $activePicker) { kind in
                 switch kind {

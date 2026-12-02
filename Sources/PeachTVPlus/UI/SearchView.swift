@@ -86,7 +86,7 @@ struct SearchView: View {
     }
 
     var body: some View {
-        NavStack {
+        NavigationStack {
             VStack(spacing: 0) {
                 searchBar
                 Divider()
@@ -100,7 +100,7 @@ struct SearchView: View {
                 // le clavier alors que l'utilisateur venait de choisir un résultat.
                 guard !didAutoFocus else { return }
                 didAutoFocus = true
-                try? await Task.sleep(nanoseconds: 300_000_000)  // 300 ms (sleep(for:) est iOS 16+)
+                try? await Task.sleep(for: .milliseconds(300))
                 searchFocused = true
             }
             .onChange(of: vm.query) { _ in vm.search() }

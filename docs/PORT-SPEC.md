@@ -2,7 +2,7 @@
 
 > Portage **natif Swift/SwiftUI** de l'app Android `../mytv-player` (**PeachTV+**), un
 > client IPTV Xtream Codes avec téléchargement hors-ligne. Cible : **iPhone + iPad**,
-> usage **personnel** (TestFlight), **iOS 15.0+**.
+> usage **personnel** (TestFlight), **iOS 17.0+**.
 >
 > **Source de vérité** du portage : récupère le contrat de l'app Android (features, data,
 > sécurité, fiabilité, design) et fixe l'équivalent iOS de chaque brique. Toute l'équipe
@@ -76,7 +76,7 @@ le permet).
 
 | Besoin | Android (source) | iOS (cible) | Notes |
 |---|---|---|---|
-| Langage / UI | Kotlin + Compose + Material 3 | **Swift 5.10 + SwiftUI** (iOS 15+) | `ObservableObject`/`@StateObject`, `NavStack` (= `NavigationStack` iOS 16+ / `NavigationView` iOS 15, voir `UI/BackportCompat.swift`) |
+| Langage / UI | Kotlin + Compose + Material 3 | **Swift 5.10 + SwiftUI** (iOS 17+) | `ObservableObject`/`@StateObject`, `NavigationStack` |
 | Archi | MVVM + Repository, Hilt, Coroutines/Flow | **MVVM + Repository**, DI par composition (`AppContainer`), `async/await` + `AsyncStream` | Pas de framework DI lourd |
 | Lecture | Media3 / ExoPlayer | **AVPlayer** (HLS/mp4) **+ MobileVLCKit** (TS/HEVC/AC3) | Abstraction `VideoEngine` qui route selon le format |
 | Téléchargement | Media3 `DownloadManager`/`Service` | **`URLSession` `.background`** + reprise `resumeData` (HTTP Range) | Fichiers progressifs mp4/mkv/ts |

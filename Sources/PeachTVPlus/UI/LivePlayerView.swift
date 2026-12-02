@@ -94,7 +94,7 @@ struct LivePlayerView: View {
                                 onCatchup: { req in catchup = req })
             }
             .listStyle(.plain)
-            .hideScrollBackground()
+            .scrollContentBackground(.hidden)
             .background(Color.black)
         }
     }

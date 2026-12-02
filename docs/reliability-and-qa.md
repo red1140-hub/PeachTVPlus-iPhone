@@ -2,7 +2,7 @@
 
 > **Rôle du document** : référence fiabilité + plan de tests pour **M6** (QA : XCTest +
 > snapshots + règles CI) et la **recette M7** (TestFlight sur device réel).
-> **Cible** : app IPTV **native Swift/SwiftUI**, iPhone + iPad, iOS 15+. Double moteur de
+> **Cible** : app IPTV **native Swift/SwiftUI**, iPhone + iPad, iOS 17+. Double moteur de
 > lecture **AVPlayer ↔ MobileVLCKit**, téléchargement hors-ligne `URLSession.background`,
 > cache **GRDB/FTS5**, identifiants en **Keychain**, multi-listes isolées par `playlistId`.
 > **Source portée** : `../mytv-player/docs/reliability-and-qa.md` (matrice QA Android,
