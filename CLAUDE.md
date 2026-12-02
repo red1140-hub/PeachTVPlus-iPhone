@@ -76,14 +76,17 @@ xcodebuild -scheme PeachTVPlus -destination 'platform=iOS Simulator,name=iPhone 
   écrit un même ensemble de fichiers à la fois (éviter les écrasements). Respecter le
   découpage par rôle (`docs/PORT-SPEC.md §10`).
 - **Pas de `.xcodeproj` / `Package.resolved` / `DerivedData` versionnés** (voir `.gitignore`).
-- **Cible iOS 15.0+** (abaissée depuis 17.0 le 2026-11-30). Ne PAS réintroduire d'API iOS 16/17
-  sans repli : `NavigationStack`/`NavigationSplitView`, `.presentationDetents`,
-  `.scrollContentBackground`, `.toolbar(.hidden, for:)`, `ContentUnavailableView`, la macro
-  `@Observable` (rester sur `ObservableObject`/`@StateObject`), ni le `.onChange(of:)` à **2
-  paramètres**. Les équivalents compatibles sont dans **`UI/BackportCompat.swift`** (`NavStack`,
-  `.navBarHidden()`, `.hideScrollBackground()`, `.mediumDetent()`/`.mediumLargeDetents()`, et un
-  `ContentUnavailableView` maison qui masque celui de SwiftUI). Toute nouvelle API récente doit
-  passer par un `if #available` ou un wrapper de ce fichier.
+- **Cible iOS 17.0+** (abaissée à 15.0 le 2026-11-30, **puis re-remontée à 17.0 le 2026-12-02** :
+  la rétro-compatibilité iOS 15 est abandonnée, on vise iOS 17+). Les API iOS 16/17
+  (`NavigationStack`/`NavigationSplitView`, `.presentationDetents`, `.scrollContentBackground`,
+  `.toolbar(.hidden, for:)`, `ContentUnavailableView`, `.onChange(of:)` à 2 paramètres,
+  `AVAssetImageGenerator.image(at:)`, `Task.sleep(for:)`, `ContinuousClock`…) sont de nouveau
+  utilisables directement. La macro `@Observable` reste optionnelle (le code existant est en
+  `ObservableObject`/`@StateObject` — ne pas migrer en masse sans raison). **`UI/BackportCompat.swift`**
+  (`NavStack`, `.navBarHidden()`, `.hideScrollBackground()`, `.mediumDetent()`/`.mediumLargeDetents()`,
+  `ContentUnavailableView` maison) et les replis iOS 15 déjà en place (`copyCGImage`, `DispatchTime`,
+  `Task.sleep(nanoseconds:)`, condition dans le `ToolbarItem`) sont désormais **inutiles mais inoffensifs**
+  sur iOS 17 : on les garde tant qu'ils ne gênent pas, nettoyage opportuniste seulement.
 - Pour toute révision d'envergure, l'utilisateur veut une **équipe de revue** (analyste +
   bêta-testeur + critique) : leurs rapports sont des **sorties de modèle, pas une autorité**
   → trier, vérifier, puis appliquer.
