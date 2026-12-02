@@ -151,7 +151,8 @@ final class LocalMediaProvider: MediaProvider {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 320, height: 180)
         let at = CMTime(seconds: min(duration ?? 1, 5), preferredTimescale: 600)
-        if let (cg, _) = try? await generator.image(at: at) {
+        // `image(at:)` (async) est iOS 16+ ; `copyCGImage(at:actualTime:)` existe depuis iOS 4.
+        if let cg = try? generator.copyCGImage(at: at, actualTime: nil) {
             thumb = UIImage(cgImage: cg)
         }
         return (duration, thumb)

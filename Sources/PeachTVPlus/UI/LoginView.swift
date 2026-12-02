@@ -67,8 +67,10 @@ struct LoginView: View {
             .navigationTitle("PeachTV+")
             .tint(Theme.accent)
             .toolbar {
-                if onDone != nil {
-                    ToolbarItem(placement: .cancellationAction) {
+                // Le `if` au niveau ToolbarContent (ToolbarContentBuilder.buildIf) est iOS 16+.
+                // On garde un seul ToolbarItem et on conditionne son contenu (ViewBuilder, iOS 13+).
+                ToolbarItem(placement: .cancellationAction) {
+                    if onDone != nil {
                         Button("Fermer") { onDone?() }
                     }
                 }
