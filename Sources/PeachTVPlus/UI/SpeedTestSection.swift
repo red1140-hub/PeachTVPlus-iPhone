@@ -27,8 +27,8 @@ enum SpeedTestMeter {
             throw SpeedTestError.badResponse
         }
 
-        let clock = ContinuousClock()
-        let start = clock.now
+        // Horloge monotone disponible dès iOS 15 (ContinuousClock est iOS 16+).
+        let start = DispatchTime.now()
         var received = 0
         var elapsed: Double = 0
 
@@ -36,21 +36,20 @@ enum SpeedTestMeter {
             received += 1
             // On ne lit l'horloge que tous les 32 Ko (coût négligeable).
             if received % 32_768 == 0 {
-                elapsed = seconds(from: start, to: clock.now)
+                elapsed = seconds(since: start)
                 if elapsed >= maxSeconds || received >= maxBytes { break }
             }
         }
         // Fin de séquence ou sortie au cap : durée finale.
-        elapsed = seconds(from: start, to: clock.now)
+        elapsed = seconds(since: start)
 
         guard received > 0, elapsed > 0 else { throw SpeedTestError.noData }
         return Double(received) * 8 / elapsed / 1_000_000
     }
 
-    nonisolated private static func seconds(from start: ContinuousClock.Instant,
-                                            to end: ContinuousClock.Instant) -> Double {
-        let d = start.duration(to: end)
-        return Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18
+    nonisolated private static func seconds(since start: DispatchTime) -> Double {
+        let nanos = DispatchTime.now().uptimeNanoseconds &- start.uptimeNanoseconds
+        return Double(nanos) / 1_000_000_000
     }
 }
 
