@@ -77,6 +77,8 @@ struct PlexEpisode: Identifiable, Equatable {
     let durationMs: Int?
     let viewOffsetMs: Int?
     let thumbPath: String?
+    /// Nombre de lectures complètes côté serveur (repère « vu »). Valeur par défaut : init existants inchangés.
+    var viewCount: Int? = nil
 
     var id: String { ratingKey }
 }

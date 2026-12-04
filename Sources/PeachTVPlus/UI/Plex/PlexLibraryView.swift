@@ -285,7 +285,7 @@ struct PlexLibraryView: View {
                 PlexMovieDetailView(item: item, source: source as? PlexMovieSource, store: store, server: server)
             } label: { card }.buttonStyle(.plain)
         case .show:
-            NavigationLink { PlexSeriesDetailView(item: item) } label: { card }.buttonStyle(.plain)
+            NavigationLink { PlexSeriesDetailView(item: item, source: source as? PlexSeriesSource, store: store, server: server) } label: { card }.buttonStyle(.plain)
         case .season, .episode:
             card      // hors périmètre d'une bibliothèque Films/Séries : non navigable
         }

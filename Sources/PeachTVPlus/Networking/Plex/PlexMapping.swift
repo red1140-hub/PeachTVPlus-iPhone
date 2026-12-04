@@ -60,7 +60,8 @@ enum PlexMapping {
                                title: clean(m.title) ?? "",
                                durationMs: m.duration?.intValue,
                                viewOffsetMs: m.viewOffset?.intValue,
-                               thumbPath: path(m.thumb))
+                               thumbPath: path(m.thumb),
+                               viewCount: m.viewCount?.intValue)
         }
     }
 

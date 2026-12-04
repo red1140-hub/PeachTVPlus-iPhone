@@ -138,7 +138,7 @@ struct PlexActorTitlesView: View {
                 PlexMovieDetailView(item: item, source: source, store: store, server: server)
             } label: { card }.buttonStyle(.plain)
         case .show:
-            NavigationLink { PlexSeriesDetailView(item: item) } label: { card }.buttonStyle(.plain)
+            NavigationLink { PlexSeriesDetailView(item: item, source: source as? PlexSeriesSource, store: store, server: server) } label: { card }.buttonStyle(.plain)
         case .season, .episode:
             card
         }
