@@ -155,6 +155,12 @@ final class PlexProvider: MediaProvider, @unchecked Sendable {
         builder.image(path: path, width: width, height: height)
     }
 
+    /// Nouveau rapporteur de progression (`/:/timeline`) lié à ce serveur. Un rapporteur par fiche /
+    /// lecture : le throttle `.playing` est par élément et en mémoire.
+    func makeProgressReporter() -> PlexProgressReporting {
+        PlexProgressReporter(api: api)
+    }
+
     // MARK: - Interne
 
     private func partURL(for item: PlexItem) async throws -> (url: URL, part: PlexMediaPart)? {

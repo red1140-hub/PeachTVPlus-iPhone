@@ -11,7 +11,8 @@ struct PlaybackRequest: Equatable {
     var subtitle: String? = nil
     var profile: BufferProfile = .default
     /// Reprise : position de départ en secondes (VOD). `nil` = début. Renseigné par Plex
-    /// (`viewOffset`) ; le lecteur doit s'y positionner après `prepare` (à câbler côté UI/lecteur).
+    /// (`viewOffset`) ; honoré par `PlayerView` (`effectiveResume`) : un seul `seek` une fois la lecture
+    /// prête et la durée connue (jamais avant la préparation).
     var startSeconds: Double? = nil
 }
 
@@ -552,9 +553,13 @@ struct PlayerView: View {
         // AVPlayerItemDidPlayToEndTime, VLC nativement) et gérée par `.onChange(of: coordinator.state)`.
     }
 
+    /// Point de reprise effectif : `resumeAt` (Xtream, position locale) prime ; sinon `request.startSeconds`
+    /// (Plex : `viewOffset` serveur). Les deux `nil` (Live, Xtream sans reprise) ⇒ comportement inchangé.
+    private var effectiveResume: Double? { resumeAt ?? request.startSeconds }
+
     /// Reprise : un seul seek, après que l'item est prêt (état `.playing`) et la durée connue.
     private func applyResumeIfReady() {
-        guard !resumeApplied, let target = resumeAt else { return }
+        guard !resumeApplied, let target = effectiveResume else { return }
         guard duration > 0, coordinator.state == .playing else { return }
         resumeApplied = true
         // Presque fini (< 10 s de la fin) ou négligeable (< 5 s) → on démarre à 0.
@@ -567,7 +572,7 @@ struct PlayerView: View {
     /// tant qu'une reprise demandée n'est pas appliquée (sinon on écraserait la position par 0).
     private func reportProgress(force: Bool) {
         guard !request.isLive, let onProgress else { return }
-        guard resumeAt == nil || resumeApplied else { return }
+        guard effectiveResume == nil || resumeApplied else { return }
         guard currentTime > 0 else { return }
         let now = Date()
         guard force || now.timeIntervalSince(lastProgressReport) >= 5 else { return }

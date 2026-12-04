@@ -171,6 +171,7 @@ struct PlexLibraryView: View {
     @StateObject private var vm: PlexLibraryViewModel
     private let store: PlexCredentialStore?
     private let server: PlexServer?
+    private let source: PlexLibrarySource?
 
     /// `source` = `nil` tant qu'aucun serveur actif n'est fourni (Task 16 : `AppContainer`).
     /// `PlexServersView` passe la source du serveur actif ; `store`/`server` servent à « Reconnecter ».
@@ -178,6 +179,7 @@ struct PlexLibraryView: View {
          store: PlexCredentialStore? = nil, server: PlexServer? = nil) {
         self.store = store
         self.server = server
+        self.source = source
         _vm = StateObject(wrappedValue: PlexLibraryViewModel(library: library, source: source))
     }
 
@@ -278,7 +280,10 @@ struct PlexLibraryView: View {
                               rating: item.rating)
         switch item.type {
         case .movie:
-            NavigationLink { PlexMovieDetailView(item: item) } label: { card }.buttonStyle(.plain)
+            // `PlexProvider` (source réelle) est aussi une `PlexMovieSource` ; une doublure de test non.
+            NavigationLink {
+                PlexMovieDetailView(item: item, source: source as? PlexMovieSource, store: store, server: server)
+            } label: { card }.buttonStyle(.plain)
         case .show:
             NavigationLink { PlexSeriesDetailView(item: item) } label: { card }.buttonStyle(.plain)
         case .season, .episode:
