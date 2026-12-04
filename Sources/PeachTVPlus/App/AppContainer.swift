@@ -51,9 +51,13 @@ final class AppContainer: ObservableObject {
         self.catalogSync = CatalogSyncService(repository: repository, catalog: catalog)
 
         let vault = self.vault
-        self.downloadManager = DownloadManager(store: downloads) { playlistId in
-            vault.credentials(for: playlistId)
-        }
+        // Résolution source-neutre : Xtream (`__cred__`) ; le résolveur Plex (`plex:`) sera câblé
+        // avec `PlexCredentialStore` (Task 9) via `DownloadSourceRouter(xtream:plex:)`.
+        self.downloadManager = DownloadManager(
+            store: downloads,
+            resolver: DownloadSourceRouter(
+                xtream: XtreamDownloadSource { playlistId in vault.credentials(for: playlistId) },
+                plex: nil))
 
         refreshVault()
         AppContainer.shared = self

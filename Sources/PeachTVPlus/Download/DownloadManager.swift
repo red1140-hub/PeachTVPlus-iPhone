@@ -5,8 +5,8 @@ import Network
 ///
 /// `URLSession` **en arrière-plan** (poursuite app tuée, reprise `resumeData`), file d'attente
 /// persistée (GRDB), plafond de parallélisme (`DownloadQueuePolicy`), **Wi-Fi uniquement**
-/// (`NWPathMonitor` + `WiFiOnlyPolicy`), garde-fou d'espace disque, réinjection `__cred__` avec
-/// **garde-fou d'hôte** (`XtreamURLFactory.reinjectCredentials`). Décisionnel testé dans les
+/// (`NWPathMonitor` + `WiFiOnlyPolicy`), garde-fou d'espace disque, réinjection du secret **source-neutre**
+/// (`DownloadURLResolving` : Xtream `__cred__` / Plex `X-Plex-Token`, garde-fou d'hôte par source). Décisionnel testé dans les
 /// politiques pures ; cette classe (intégration I/O) n'est pas couverte par la CI sans device.
 /// Voir `docs/PORT-SPEC.md §6` et `docs/reliability-and-qa.md §3.5`.
 final class DownloadManager: NSObject {
@@ -21,7 +21,7 @@ final class DownloadManager: NSObject {
     }
 
     private let store: DownloadStore
-    private let credentialsProvider: (_ playlistId: String) -> XtreamCredentials?
+    private let resolver: DownloadURLResolving
     private var queuePolicy = DownloadQueuePolicy()
     private var wifiPolicy: WiFiOnlyPolicy
 
@@ -52,10 +52,10 @@ final class DownloadManager: NSObject {
 
     init(store: DownloadStore,
          wifiOnly: Bool = DownloadManager.persistedWifiOnly,
-         credentialsProvider: @escaping (_ playlistId: String) -> XtreamCredentials?) {
+         resolver: DownloadURLResolving) {
         self.store = store
         self.wifiPolicy = WiFiOnlyPolicy(wifiOnly: wifiOnly)
-        self.credentialsProvider = credentialsProvider
+        self.resolver = resolver
         super.init()
         startMonitoring()
     }
@@ -213,12 +213,10 @@ final class DownloadManager: NSObject {
     private func start(_ contentKey: String) {
         guard tasks[contentKey] == nil, let rec = try? store.record(contentKey: contentKey) else { return }
 
-        guard let creds = credentialsProvider(rec.playlistId),
-              let realURL = XtreamURLFactory.reinjectCredentials(into: rec.maskedURL, credentials: creds),
-              URLGuard.isPlayable(realURL) else {
+        guard let realURL = resolver.resolve(rec), URLGuard.isPlayable(realURL) else {
             // Garde-fou d'hôte / schéma : ne rien exposer, bloquer proprement.
             try? store.setStatus(contentKey: contentKey, .failed,
-                                 error: "Identifiants indisponibles pour ce serveur.")
+                                 error: "Accès indisponible pour ce serveur.")
             return
         }
 
