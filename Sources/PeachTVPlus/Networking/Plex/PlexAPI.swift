@@ -28,12 +28,24 @@ protocol PlexAPIProtocol: Sendable {
     func hubs() async throws -> MediaContainerDTO
     func librarySections() async throws -> MediaContainerDTO
     func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool) async throws -> MediaContainerDTO
+    /// Version paginée. Implémentation par défaut (extension) pour les doublures de test : page 0 =
+    /// `items(sectionKey:sort:unwatchedOnly:)`, pages suivantes = conteneur vide.
+    func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool,
+               offset: Int, limit: Int) async throws -> MediaContainerDTO
     func metadata(ratingKey: String) async throws -> MediaContainerDTO
     func children(ratingKey: String) async throws -> MediaContainerDTO
     func search(_ q: String) async throws -> MediaContainerDTO
     func actorTitles(sectionKey: String, tagKey: String) async throws -> MediaContainerDTO
     func ping() async -> Bool
     func postTimeline(ratingKey: String, timeMs: Int, state: PlexPlaybackState, durationMs: Int) async
+}
+
+extension PlexAPIProtocol {
+    func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool,
+               offset: Int, limit: Int) async throws -> MediaContainerDTO {
+        guard offset == 0 else { return MediaContainerDTO() }
+        return try await items(sectionKey: sectionKey, sort: sort, unwatchedOnly: unwatchedOnly)
+    }
 }
 
 /// Session **sans cache** pour Plex / plex.tv : les URLs portent le jeton en query, elles ne
@@ -74,6 +86,12 @@ struct PlexAPI: PlexAPIProtocol {
 
     func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool) async throws -> MediaContainerDTO {
         try await get(builder.items(sectionKey: sectionKey, sort: sort, unwatchedOnly: unwatchedOnly))
+    }
+
+    func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool,
+               offset: Int, limit: Int) async throws -> MediaContainerDTO {
+        try await get(builder.items(sectionKey: sectionKey, sort: sort, unwatchedOnly: unwatchedOnly,
+                                    offset: offset, limit: limit))
     }
 
     func metadata(ratingKey: String) async throws -> MediaContainerDTO {

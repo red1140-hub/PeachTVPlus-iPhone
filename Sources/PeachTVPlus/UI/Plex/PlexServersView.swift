@@ -313,6 +313,14 @@ struct PlexServersView: View {
 
     // MARK: Bibliothèques
 
+    /// Source du serveur actif (jeton lu au Keychain). `nil` si pas de store / serveur / jeton →
+    /// `PlexLibraryView` affiche alors un état cohérent. Câblage définitif via `AppContainer` : Task 16.
+    private func activeLibrarySource() -> PlexLibrarySource? {
+        guard let store, let id = vm.activeServerId, let server = vm.activeServer,
+              let token = store.token(for: id) else { return nil }
+        return PlexLibrarySourceFactory.make(server: server, token: token)
+    }
+
     @ViewBuilder
     private var librariesSection: some View {
         if vm.activeServerId != nil {
@@ -325,7 +333,8 @@ struct PlexServersView: View {
                 case .loaded:
                     ForEach(vm.libraries) { library in
                         NavigationLink {
-                            PlexLibraryView(library: library)
+                            PlexLibraryView(library: library, source: activeLibrarySource(),
+                                            store: store, server: vm.activeServer)
                         } label: {
                             Label {
                                 Text(verbatim: library.title)

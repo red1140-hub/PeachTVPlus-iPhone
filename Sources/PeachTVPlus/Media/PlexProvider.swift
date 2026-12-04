@@ -62,6 +62,15 @@ final class PlexProvider: MediaProvider, @unchecked Sendable {
         PlexMapping.items(try await api.items(sectionKey: library.id, sort: sort, unwatchedOnly: unwatchedOnly))
     }
 
+    /// Page de bibliothèque. `rawCount` = éléments **bruts** renvoyés par le serveur (avant que le
+    /// mapping n'écarte les types hors périmètre) : sert à savoir s'il reste des pages.
+    func libraryPage(_ library: PlexLibrary, sort: PlexSort?, unwatchedOnly: Bool,
+                     offset: Int, limit: Int) async throws -> PlexItemPage {
+        let dto = try await api.items(sectionKey: library.id, sort: sort, unwatchedOnly: unwatchedOnly,
+                                      offset: offset, limit: limit)
+        return PlexItemPage(items: PlexMapping.items(dto), rawCount: dto.metadata.count)
+    }
+
     // MARK: - Fiches
 
     func movieDetail(ratingKey: String) async throws -> (item: PlexItem, cast: [PlexPerson])? {

@@ -46,6 +46,17 @@ final class PlexURLBuilderTests: XCTestCase {
         XCTAssertNil(queryItems(plain)["unwatched"])
     }
 
+    func testItemsURLCarriesPaginationParameters() {
+        let url = builder.items(sectionKey: "1", sort: .titleAsc, unwatchedOnly: false, offset: 120, limit: 60)
+        XCTAssertEqual(queryItems(url)["X-Plex-Container-Start"], "120")
+        XCTAssertEqual(queryItems(url)["X-Plex-Container-Size"], "60")
+        XCTAssertEqual(queryItems(url)["X-Plex-Token"], "TKN")
+
+        let plain = builder.items(sectionKey: "1", sort: nil, unwatchedOnly: false)
+        XCTAssertNil(queryItems(plain)["X-Plex-Container-Start"])
+        XCTAssertNil(queryItems(plain)["X-Plex-Container-Size"])
+    }
+
     func testMetadataAndChildrenPaths() {
         XCTAssertEqual(builder.metadata(ratingKey: "10").path, "/library/metadata/10")
         XCTAssertEqual(builder.children(ratingKey: "10").path, "/library/metadata/10/children")

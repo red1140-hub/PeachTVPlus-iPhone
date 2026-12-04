@@ -48,10 +48,15 @@ struct PlexURLBuilder {
         make(["library", "sections"])
     }
 
-    func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool) -> URL {
+    /// `offset`/`limit` (optionnels) → pagination Plex `X-Plex-Container-Start` / `X-Plex-Container-Size`
+    /// (acceptés en query-param). Sans eux, l'URL est identique à l'ancienne (rétro-compatible).
+    func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool,
+               offset: Int? = nil, limit: Int? = nil) -> URL {
         var query: [(String, String)] = []
         if let sort { query.append(("sort", sort.queryValue)) }
         if unwatchedOnly { query.append(("unwatched", "1")) }
+        if let offset { query.append(("X-Plex-Container-Start", String(max(0, offset)))) }
+        if let limit { query.append(("X-Plex-Container-Size", String(max(1, limit)))) }
         return make(["library", "sections", sectionKey, "all"], query)
     }
 
