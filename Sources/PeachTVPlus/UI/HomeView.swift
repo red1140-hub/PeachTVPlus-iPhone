@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// **Accueil** : en-tête à sous-onglets **Direct / Films / Séries** (onglets maison, plus étroits
 /// et plus hauts, glissé horizontal) avec le logo agrandi à droite. Chaque section conserve sa
@@ -11,7 +12,7 @@ struct HomeView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 SectionTabs(selection: $section)
-                    .frame(maxWidth: 330)        // 4 onglets : un peu plus large qu'avant
+                    .frame(maxWidth: 410)        // 5 onglets : élargi (était 330 pour 4)
                 Spacer(minLength: 4)
                 Image("Logo")
                     .resizable()
@@ -29,6 +30,8 @@ struct HomeView: View {
                 MoviesView(container: container).tag(1)
                 SeriesListView(container: container).tag(2)
                 LocalVideosView(container: container).tag(3)
+                // Source Plex non câblée tant que `AppContainer` n'expose pas de `PlexProvider` (Task 16).
+                PlexHomeView(container: container).tag(4)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
@@ -41,7 +44,8 @@ struct HomeView: View {
 private struct SectionTabs: View {
     @Binding var selection: Int
     private let tabs: [(label: String, asset: String)] = [
-        ("Direct", "direct"), ("Films", "films"), ("Séries", "series"), ("Appareil", "appareil")
+        ("Direct", "direct"), ("Films", "films"), ("Séries", "series"), ("Appareil", "appareil"),
+        ("Plex", "plex")
     ]
 
     var body: some View {
@@ -52,8 +56,7 @@ private struct SectionTabs: View {
                     withAnimation(.easeInOut(duration: 0.15)) { selection = i }
                 } label: {
                     VStack(spacing: 3) {
-                        Image("icon_\(tabs[i].asset)_\(selected ? "on" : "off")")
-                            .resizable()
+                        tabIcon("icon_\(tabs[i].asset)_\(selected ? "on" : "off")", selected: selected)
                             .scaledToFit()
                             .frame(height: 26)
                             .accessibilityHidden(true)
@@ -71,6 +74,19 @@ private struct SectionTabs: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+
+    /// Icône de l'asset ; repli SF Symbol si l'asset n'est pas (encore) dans le catalogue
+    /// (ex. `icon_plex_*` pas encore ajoutés) — jamais d'onglet sans icône.
+    @ViewBuilder
+    private func tabIcon(_ name: String, selected: Bool) -> some View {
+        if UIImage(named: name) != nil {
+            Image(name).resizable()
+        } else {
+            Image(systemName: "play.rectangle.on.rectangle")
+                .resizable()
+                .foregroundStyle(selected ? Theme.accent : Color.secondary)
         }
     }
 }
