@@ -1,0 +1,158 @@
+import Foundation
+
+/// Erreurs typées de la couche Plex. 401/403 → `.tokenExpired` (jeton expiré/invalide en cours
+/// de navigation : l'UI affiche un bandeau + action « Corriger », jamais un écran muet).
+enum PlexError: Error, Equatable {
+    case invalidResponse
+    case http(Int)
+    case tokenExpired
+    case transport(String)
+    case decoding(String)
+}
+
+extension PlexError {
+    /// Message court en français, **sûr à afficher** (aucun jeton, aucune URL).
+    var frenchMessage: String {
+        switch self {
+        case .tokenExpired:           return "Le jeton Plex est expiré ou invalide. Corrigez-le dans les serveurs."
+        case .transport(let message): return "Connexion au serveur Plex impossible (\(message))."
+        case .http(let code):         return "Erreur du serveur Plex (code \(code))."
+        case .invalidResponse:        return "Réponse inattendue du serveur Plex."
+        case .decoding:               return "Le serveur Plex a renvoyé des données illisibles."
+        }
+    }
+}
+
+/// Accès réseau bas niveau à un serveur Plex (un serveur = une instance).
+protocol PlexAPIProtocol: Sendable {
+    func hubs() async throws -> MediaContainerDTO
+    func librarySections() async throws -> MediaContainerDTO
+    func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool) async throws -> MediaContainerDTO
+    func metadata(ratingKey: String) async throws -> MediaContainerDTO
+    func children(ratingKey: String) async throws -> MediaContainerDTO
+    func search(_ q: String) async throws -> MediaContainerDTO
+    func actorTitles(sectionKey: String, tagKey: String) async throws -> MediaContainerDTO
+    func ping() async -> Bool
+    func postTimeline(ratingKey: String, timeMs: Int, state: PlexPlaybackState, durationMs: Int) async
+}
+
+struct PlexAPI: PlexAPIProtocol {
+    let builder: PlexURLBuilder
+    let token: String
+    let clientId: String
+    let session: URLSession
+
+    init(builder: PlexURLBuilder, token: String, clientId: String, session: URLSession = .shared) {
+        self.builder = builder
+        self.token = token
+        self.clientId = clientId
+        self.session = session
+    }
+
+    func hubs() async throws -> MediaContainerDTO {
+        try await get(builder.hubs())
+    }
+
+    func librarySections() async throws -> MediaContainerDTO {
+        try await get(builder.librarySections())
+    }
+
+    func items(sectionKey: String, sort: PlexSort?, unwatchedOnly: Bool) async throws -> MediaContainerDTO {
+        try await get(builder.items(sectionKey: sectionKey, sort: sort, unwatchedOnly: unwatchedOnly))
+    }
+
+    func metadata(ratingKey: String) async throws -> MediaContainerDTO {
+        try await get(builder.metadata(ratingKey: ratingKey))
+    }
+
+    func children(ratingKey: String) async throws -> MediaContainerDTO {
+        try await get(builder.children(ratingKey: ratingKey))
+    }
+
+    func search(_ q: String) async throws -> MediaContainerDTO {
+        try await get(builder.search(q))
+    }
+
+    func actorTitles(sectionKey: String, tagKey: String) async throws -> MediaContainerDTO {
+        try await get(builder.actorTitles(sectionKey: sectionKey, tagKey: tagKey))
+    }
+
+    /// `true` si le serveur répond 2xx sur la liste des bibliothèques (accessibilité + jeton valides).
+    func ping() async -> Bool {
+        do {
+            _ = try await send(builder.librarySections())
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Write-back de progression (best effort : une panne ne doit jamais gêner la lecture).
+    func postTimeline(ratingKey: String, timeMs: Int, state: PlexPlaybackState, durationMs: Int) async {
+        do {
+            _ = try await send(builder.timeline(ratingKey: ratingKey, timeMs: timeMs,
+                                                state: state, durationMs: durationMs))
+        } catch {
+            RedactingLogger.debug("Plex timeline: envoi échoué")
+        }
+    }
+
+    // MARK: - Transport
+
+    /// Requête + validation du statut. **N'écrit jamais l'URL** dans un log (jeton en query).
+    private func send(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(token, forHTTPHeaderField: "X-Plex-Token")
+        request.setValue(clientId, forHTTPHeaderField: "X-Plex-Client-Identifier")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            let code = (error as? URLError)?.code.rawValue ?? (error as NSError).code
+            RedactingLogger.error("Plex transport: échec réseau (code \(code))")
+            throw PlexError.transport(Self.shortReason(error))
+        }
+
+        guard let http = response as? HTTPURLResponse else { throw PlexError.invalidResponse }
+        switch http.statusCode {
+        case 200..<300: return data
+        case 401, 403:  throw PlexError.tokenExpired
+        default:
+            RedactingLogger.error("Plex: statut HTTP \(http.statusCode)")
+            throw PlexError.http(http.statusCode)
+        }
+    }
+
+    private func get(_ url: URL) async throws -> MediaContainerDTO {
+        let data = try await send(url)
+        guard !data.isEmpty else { return MediaContainerDTO() }   // vide → état « vide », pas de crash
+        do {
+            return try JSONDecoder().decode(MediaContainerDTO.self, from: data)
+        } catch {
+            RedactingLogger.error("Plex: décodage échoué")
+            throw PlexError.decoding(String(describing: type(of: error)))
+        }
+    }
+
+    /// Raison courte et sans URL (le `localizedDescription` d'un `URLError` peut en citer une).
+    private static func shortReason(_ error: Error) -> String {
+        guard let urlError = error as? URLError else { return "erreur réseau" }
+        switch urlError.code {
+        case .timedOut:                                  return "délai dépassé"
+        case .notConnectedToInternet:                    return "hors connexion"
+        case .cannotFindHost, .dnsLookupFailed:          return "serveur introuvable"
+        case .cannotConnectToHost:                       return "connexion refusée"
+        case .secureConnectionFailed,
+             .serverCertificateUntrusted,
+             .serverCertificateHasBadDate,
+             .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid:              return "certificat non valide"
+        case .appTransportSecurityRequiresSecureConnection: return "connexion HTTP non autorisée"
+        default:                                         return "erreur réseau"
+        }
+    }
+}

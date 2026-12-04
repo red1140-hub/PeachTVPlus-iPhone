@@ -3,7 +3,7 @@ import os
 
 /// Journalisation qui **masque systématiquement** les secrets avant toute sortie.
 ///
-/// Masque les paramètres `username=`/`password=` d'une query ET les segments
+/// Masque les paramètres `username=`/`password=`/`X-Plex-Token=` d'une query ET les segments
 /// identifiants d'une URL de flux (`/live/{user}/{pass}/`, idem `movie`/`series`/
 /// `timeshift`). **Aucune URL brute ne doit jamais atteindre un logger** — une règle
 /// CI `grep` fait échouer la build si un `print(...)` contient une URL/secret
@@ -18,6 +18,9 @@ enum RedactingLogger {
         // 1) Paramètres de query : username=… / password=… (jusqu'au prochain & ou fin).
         out = replace(in: out, pattern: "(?i)(username=)[^&\\s]+", template: "$1***")
         out = replace(in: out, pattern: "(?i)(password=)[^&\\s]+", template: "$1***")
+
+        // 1b) Jeton Plex en query : X-Plex-Token=… (insensible à la casse).
+        out = replace(in: out, pattern: "(?i)(X-Plex-Token=)[^&\\s]+", template: "$1***")
 
         // 2) Segments de path : /live|movie|series|timeshift/USER/PASS/ → masque USER et PASS.
         out = replace(

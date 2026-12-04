@@ -26,6 +26,15 @@ final class RedactingLoggerTests: XCTestCase {
         XCTAssertTrue(out.contains("/timeshift/***/***/"))
     }
 
+    func testRedactsPlexToken() {
+        let input = "https://h.plex.direct:32400/library/sections/1/all?sort=year%3Adesc&X-Plex-Token=SECRET&actor=12"
+        let out = RedactingLogger.redact(input)
+        XCTAssertFalse(out.contains("SECRET"))
+        XCTAssertTrue(out.contains("X-Plex-Token=***"))
+        XCTAssertTrue(out.contains("actor=12"))
+        XCTAssertFalse(RedactingLogger.redact("http://h/x?x-plex-token=SECRET").contains("SECRET"))
+    }
+
     func testLeavesCleanStringUntouched() {
         let clean = "http://s.com/player_api.php?action=get_vod_categories"
         XCTAssertEqual(RedactingLogger.redact(clean), clean)

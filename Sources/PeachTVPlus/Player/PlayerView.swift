@@ -10,6 +10,9 @@ struct PlaybackRequest: Equatable {
     let isLive: Bool
     var subtitle: String? = nil
     var profile: BufferProfile = .default
+    /// Reprise : position de départ en secondes (VOD). `nil` = début. Renseigné par Plex
+    /// (`viewOffset`) ; le lecteur doit s'y positionner après `prepare` (à câbler côté UI/lecteur).
+    var startSeconds: Double? = nil
 }
 
 /// Programme EPG « maintenant / ensuite » à afficher en surimpression (optionnel).
