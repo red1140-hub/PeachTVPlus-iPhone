@@ -98,6 +98,17 @@ enum PlexMapping {
         }
     }
 
+    /// Jeton d'accès par identifiant de serveur (ressources plex.tv). Valeurs secrètes.
+    static func accessTokens(_ dto: ResourcesDTO) -> [String: String] {
+        var out: [String: String] = [:]
+        for device in dto.devices {
+            if let id = clean(device.clientIdentifier), let token = clean(device.accessToken) {
+                out[id] = token
+            }
+        }
+        return out
+    }
+
     /// Préfère une connexion directe locale, puis directe distante, puis relais.
     private static func bestConnection(_ connections: [ConnectionDTO]) -> (url: URL, local: Bool)? {
         let valid: [(url: URL, local: Bool, relay: Bool)] = connections.compactMap { c -> (url: URL, local: Bool, relay: Bool)? in

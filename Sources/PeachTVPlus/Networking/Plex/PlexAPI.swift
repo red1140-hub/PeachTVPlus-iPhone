@@ -36,17 +36,32 @@ protocol PlexAPIProtocol: Sendable {
     func postTimeline(ratingKey: String, timeMs: Int, state: PlexPlaybackState, durationMs: Int) async
 }
 
+/// Session **sans cache** pour Plex / plex.tv : les URLs portent le jeton en query, elles ne
+/// doivent jamais finir dans le cache disque de `URLSession.shared`.
+enum PlexSession {
+    static let uncached: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.urlCache = nil
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg)
+    }()
+}
+
 struct PlexAPI: PlexAPIProtocol {
     let builder: PlexURLBuilder
     let token: String
     let clientId: String
     let session: URLSession
+    let consent: CleartextConsent
 
-    init(builder: PlexURLBuilder, token: String, clientId: String, session: URLSession = .shared) {
+    init(builder: PlexURLBuilder, token: String, clientId: String,
+         session: URLSession = PlexSession.uncached,
+         consent: CleartextConsent = CleartextConsent()) {
         self.builder = builder
         self.token = token
         self.clientId = clientId
         self.session = session
+        self.consent = consent
     }
 
     func hubs() async throws -> MediaContainerDTO {
@@ -101,6 +116,10 @@ struct PlexAPI: PlexAPIProtocol {
 
     /// Requête + validation du statut. **N'écrit jamais l'URL** dans un log (jeton en query).
     private func send(_ url: URL) async throws -> Data {
+        // Consentement HTTP respecté à l'ENVOI (une révocation prend effet immédiatement).
+        guard consent.maySendCredentials(to: url) else {
+            throw PlexError.transport("connexion non chiffrée non autorisée")
+        }
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Accept")

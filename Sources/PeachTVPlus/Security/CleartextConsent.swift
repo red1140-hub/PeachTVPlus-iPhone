@@ -9,7 +9,11 @@ import Foundation
 /// Voir `docs/security.md §4.2`.
 ///
 /// M5 : annoter `@Observable` pour que le badge « non sécurisé » réagisse en direct.
-final class CleartextConsent {
+///
+/// `@unchecked Sendable` : la seule propriété stockée est un `UserDefaults` (thread-safe) et
+/// l'instance est immuable. Permet à `PlexAPI` (struct `Sendable`) de la stocker sans
+/// avertissement de concurrence (même posture que `PlexCredentialStore`).
+final class CleartextConsent: @unchecked Sendable {
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {

@@ -35,6 +35,13 @@ final class RedactingLoggerTests: XCTestCase {
         XCTAssertFalse(RedactingLogger.redact("http://h/x?x-plex-token=SECRET").contains("SECRET"))
     }
 
+    func testRedactsPlexTokenHeaderForm() {
+        let out = RedactingLogger.redact("headers: X-Plex-Token: SECRET123 Accept: json")
+        XCTAssertFalse(out.contains("SECRET123"))
+        XCTAssertTrue(out.contains("X-Plex-Token: ***"))
+        XCTAssertFalse(RedactingLogger.redact("x-plex-token : SECRET123").contains("SECRET123"))
+    }
+
     func testLeavesCleanStringUntouched() {
         let clean = "http://s.com/player_api.php?action=get_vod_categories"
         XCTAssertEqual(RedactingLogger.redact(clean), clean)

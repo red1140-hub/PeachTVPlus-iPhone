@@ -18,6 +18,48 @@ final class PlexAPITests: XCTestCase {
         super.tearDown()
     }
 
+    // MARK: - Consentement HTTP à l'envoi
+
+    private func makeHTTPAPI(consent: CleartextConsent) -> PlexAPI {
+        let http = PlexServer(id: "h", name: "Local",
+                              address: URL(string: "http://192.168.1.5:32400")!, isLocal: true)
+        return PlexAPI(builder: PlexURLBuilder(server: http, token: "TKN"),
+                       token: "TKN", clientId: "CLIENT-1",
+                       session: MockURLProtocol.session(), consent: consent)
+    }
+
+    func testHTTPWithoutConsentThrowsBeforeAnyRequest() async {
+        let suite = "test.plexapi.consent.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var requested = false
+        MockURLProtocol.handler = { request in
+            requested = true
+            throw URLError(.badServerResponse)
+        }
+        do {
+            _ = try await makeHTTPAPI(consent: CleartextConsent(defaults: defaults)).hubs()
+            XCTFail("HTTP sans consentement doit être refusé")
+        } catch {
+            XCTAssertEqual(error as? PlexError, .transport("connexion non chiffrée non autorisée"))
+        }
+        XCTAssertFalse(requested)
+    }
+
+    func testHTTPWithConsentPassesAndHTTPSNeedsNone() async throws {
+        let suite = "test.plexapi.consent.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let consent = CleartextConsent(defaults: defaults)
+        consent.grant(host: "192.168.1.5")
+        MockURLProtocol.respond(json: #"{"MediaContainer":{}}"#)
+        _ = try await makeHTTPAPI(consent: consent).hubs()
+        // HTTPS : aucun consentement requis (consentement vide, session mockée).
+        _ = try await PlexAPI(builder: PlexURLBuilder(server: server, token: "TKN"),
+                              token: "TKN", clientId: "C", session: MockURLProtocol.session(),
+                              consent: CleartextConsent(defaults: defaults)).hubs()
+    }
+
     func testHubsParsesContainer() async throws {
         MockURLProtocol.respond(json: """
         {"MediaContainer":{"Hub":[{"hubIdentifier":"home.continue","title":"Continuer à regarder",

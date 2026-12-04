@@ -21,6 +21,8 @@ enum RedactingLogger {
 
         // 1b) Jeton Plex en query : X-Plex-Token=… (insensible à la casse).
         out = replace(in: out, pattern: "(?i)(X-Plex-Token=)[^&\\s]+", template: "$1***")
+        // 1c) Jeton Plex sous forme d'EN-TÊTE : « X-Plex-Token: … » (ou « = »).
+        out = replace(in: out, pattern: "(?i)(X-Plex-Token\\s*[:=]\\s*)\\S+", template: "$1***")
 
         // 2) Segments de path : /live|movie|series|timeshift/USER/PASS/ → masque USER et PASS.
         out = replace(

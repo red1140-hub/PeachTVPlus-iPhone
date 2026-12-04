@@ -171,14 +171,17 @@ struct DeviceDTO: Decodable {
     let name: String?
     let clientIdentifier: String?
     let provides: String?
+    /// Jeton d'accès propre à cette ressource (secret : jamais logué, jamais affiché).
+    let accessToken: String?
     let connections: [ConnectionDTO]
 
     private enum CodingKeys: String, CodingKey {
-        case name, clientIdentifier, provides, connections
+        case name, clientIdentifier, provides, connections, accessToken
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        accessToken = try? c.decodeIfPresent(String.self, forKey: .accessToken)
         name = try? c.decodeIfPresent(String.self, forKey: .name)
         clientIdentifier = try? c.decodeIfPresent(String.self, forKey: .clientIdentifier)
         provides = try? c.decodeIfPresent(String.self, forKey: .provides)

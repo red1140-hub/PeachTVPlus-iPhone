@@ -181,9 +181,11 @@ final class PlexServersViewModel: ObservableObject {
 struct PlexServersView: View {
     @StateObject private var vm: PlexServersViewModel
     @State private var pendingRemoval: PlexServer?
+    private let store: PlexCredentialStore?
 
     /// Défauts = Plex pas câblé (Task 16) : `PlexHomeView` appelle `PlexServersView()` sans changer.
     init(store: PlexCredentialStore? = nil, backend: PlexServerBackend = LivePlexServerBackend()) {
+        self.store = store
         _vm = StateObject(wrappedValue: PlexServersViewModel(store: store, backend: backend))
     }
 
@@ -240,11 +242,18 @@ struct PlexServersView: View {
             ForEach(vm.servers) { row in
                 serverRow(row)
             }
-            NavigationLink {
-                PlexConnectView()
-            } label: {
+            if let store {
+                NavigationLink {
+                    PlexConnectView(store: store)
+                } label: {
+                    Label("Ajouter un serveur", systemImage: "plus.circle.fill")
+                        .foregroundStyle(Theme.accent)
+                }
+            } else {
+                // Plex pas encore câblé (Task 16) : pas de store à alimenter.
                 Label("Ajouter un serveur", systemImage: "plus.circle.fill")
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHint(Text("Indisponible pour le moment"))
             }
         } header: {
             Text("Serveurs")
@@ -335,8 +344,12 @@ struct PlexServersView: View {
                             .font(.headline)
                         Text("Le jeton de ce serveur est expiré ou invalide.")
                             .font(.subheadline).foregroundStyle(.secondary)
-                        NavigationLink("Reconnecter ce serveur") { PlexConnectView() }
+                        if let store {
+                            NavigationLink("Reconnecter ce serveur") {
+                                PlexConnectView(store: store, reconnecting: vm.activeServer)
+                            }
                             .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        }
                     }
                 case .error(let text):
                     VStack(alignment: .leading, spacing: 8) {
