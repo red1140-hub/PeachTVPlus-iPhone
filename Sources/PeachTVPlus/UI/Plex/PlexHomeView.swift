@@ -129,22 +129,10 @@ struct PlexHomeView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loaded:
             hubList
-        case .empty:
-            message(icon: "tray", title: String(localized: "Rien à afficher"),
-                    detail: String(localized: "Le serveur Plex n'a renvoyé aucune rangée pour l'instant."),
-                    action: (String(localized: "Réessayer"), { Task { await vm.reload() } }))
-        case .noServer:
-            message(icon: "server.rack", title: String(localized: "Aucun serveur Plex"),
-                    detail: String(localized: "Ajoute un serveur Plex pour parcourir ta bibliothèque."),
-                    link: String(localized: "Ajouter un serveur"))
-        case .tokenExpired:
-            message(icon: "key.slash", title: String(localized: "Jeton Plex expiré"),
-                    detail: String(localized: "Le jeton Plex est expiré ou invalide."),
-                    link: String(localized: "Corriger"))
-        case .error(let text):
-            message(icon: "exclamationmark.triangle", title: String(localized: "Erreur Plex"),
-                    detail: text,
-                    action: (String(localized: "Réessayer"), { Task { await vm.reload() } }))
+        case .empty, .noServer, .tokenExpired, .error:
+            PlexStateView(phase: vm.phase, context: .home,
+                          onRetry: { Task { await vm.reload() } },
+                          allowServersFallback: true)
         }
     }
 
@@ -190,25 +178,6 @@ struct PlexHomeView: View {
 
     private func cardHeight(_ style: PlexHubStyle) -> Int {
         PlexItemCard.size(style: style, regular: regular).height
-    }
-
-    @ViewBuilder
-    private func message(icon: String, title: String, detail: String,
-                         action: (String, () -> Void)? = nil, link: String? = nil) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: icon).font(.largeTitle).foregroundStyle(Theme.accent)
-            Text(title).font(.headline)
-            Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if let action {
-                Button(action.0, action: action.1).buttonStyle(.borderedProminent).tint(Theme.accent)
-            }
-            if let link {
-                NavigationLink(link) { PlexServersView() }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent)
-            }
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

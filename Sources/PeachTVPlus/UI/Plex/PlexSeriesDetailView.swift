@@ -426,38 +426,14 @@ struct PlexSeriesDetailView: View {
     @ViewBuilder
     private var banner: some View {
         switch vm.phase {
-        case .tokenExpired:
-            tokenExpiredBanner
-        case .error(let text):
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Erreur Plex", systemImage: "exclamationmark.triangle").font(.headline)
-                Text(verbatim: text).font(.subheadline).foregroundStyle(.secondary)
-                Button("Réessayer") { Task { await vm.reload() } }
-                    .buttonStyle(.bordered).tint(Theme.accent)
-            }
-        case .noServer:
-            Label("Aucun serveur Plex actif", systemImage: "server.rack")
-                .font(.subheadline).foregroundStyle(.secondary)
-        case .empty:
-            Label("Aucune saison disponible.", systemImage: "tv")
-                .font(.subheadline).foregroundStyle(.secondary)
+        case .tokenExpired, .error, .noServer, .empty:
+            PlexStateView(phase: vm.phase, context: .seriesSeasons, style: .inline,
+                          onRetry: { Task { await vm.reload() } },
+                          store: store, server: server)
         case .loading:
             ProgressView().frame(maxWidth: .infinity)
         case .loaded:
             EmptyView()
-        }
-    }
-
-    private var tokenExpiredBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Jeton Plex expiré", systemImage: "key.slash").font(.headline)
-            Text("Le jeton Plex est expiré ou invalide.").font(.subheadline).foregroundStyle(.secondary)
-            if let store {
-                NavigationLink("Reconnecter ce serveur") {
-                    PlexConnectView(store: store, reconnecting: server)
-                }
-                .buttonStyle(.borderedProminent).tint(Theme.accent)
-            }
         }
     }
 
@@ -498,16 +474,10 @@ struct PlexSeriesDetailView: View {
                         episodeRow(episode)
                     }
                 }
-            case .empty:
-                Text("Aucun épisode dans cette saison.").font(.subheadline).foregroundStyle(.secondary)
-            case .tokenExpired:
-                tokenExpiredBanner
-            case .error(let text):
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: text).font(.subheadline).foregroundStyle(.secondary)
-                    Button("Réessayer") { Task { await vm.selectSeason(vm.selectedSeason) } }
-                        .buttonStyle(.bordered).tint(Theme.accent)
-                }
+            case .empty, .tokenExpired, .error:
+                PlexStateView(phase: vm.episodesPhase, context: .seriesEpisodes, style: .inline,
+                              onRetry: { Task { await vm.selectSeason(vm.selectedSeason) } },
+                              store: store, server: server)
             case .noServer:
                 EmptyView()
             }

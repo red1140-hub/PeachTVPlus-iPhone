@@ -344,29 +344,10 @@ struct PlexServersView: View {
                             }
                         }
                     }
-                case .empty:
-                    Text("Aucune bibliothèque de films ou de séries sur ce serveur.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                case .tokenExpired:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Jeton Plex expiré", systemImage: "key.slash")
-                            .font(.headline)
-                        Text("Le jeton de ce serveur est expiré ou invalide.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        if let store {
-                            NavigationLink("Reconnecter ce serveur") {
-                                PlexConnectView(store: store, reconnecting: vm.activeServer)
-                            }
-                            .buttonStyle(.borderedProminent).tint(Theme.accent)
-                        }
-                    }
-                case .error(let text):
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Erreur Plex", systemImage: "exclamationmark.triangle").font(.headline)
-                        Text(text).font(.subheadline).foregroundStyle(.secondary)
-                        Button("Réessayer") { Task { await vm.loadLibraries() } }
-                            .buttonStyle(.borderedProminent).tint(Theme.accent)
-                    }
+                case .empty, .tokenExpired, .error:
+                    PlexStateView(phase: vm.phase.asLoadPhase, context: .serverLibraries, style: .inline,
+                                  onRetry: { Task { await vm.loadLibraries() } },
+                                  store: store, server: vm.activeServer)
                 }
             } header: {
                 Text("Bibliothèques")

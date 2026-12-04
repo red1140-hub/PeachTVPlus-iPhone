@@ -98,20 +98,10 @@ struct PlexActorTitlesView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loaded:
             grid
-        case .empty:
-            message(icon: "person.crop.rectangle.stack", title: String(localized: "Aucun titre"),
-                    detail: String(localized: "Aucun titre de cet acteur sur ce serveur."), retry: nil)
-        case .noServer:
-            message(icon: "server.rack", title: String(localized: "Aucun serveur Plex actif"),
-                    detail: String(localized: "Choisis un serveur Plex pour voir les titres de cet acteur."),
-                    retry: nil)
-        case .tokenExpired:
-            message(icon: "key.slash", title: String(localized: "Jeton Plex expiré"),
-                    detail: String(localized: "Le jeton Plex est expiré ou invalide."),
-                    retry: nil, reconnect: true)
-        case .error(let text):
-            message(icon: "exclamationmark.triangle", title: String(localized: "Erreur Plex"),
-                    detail: text, retry: { Task { await vm.reload() } })
+        case .empty, .noServer, .tokenExpired, .error:
+            PlexStateView(phase: vm.phase, context: .actorTitles,
+                          onRetry: { Task { await vm.reload() } },
+                          store: store, server: server)
         }
     }
 
@@ -142,26 +132,5 @@ struct PlexActorTitlesView: View {
         case .season, .episode:
             card
         }
-    }
-
-    @ViewBuilder
-    private func message(icon: String, title: String, detail: String,
-                         retry: (() -> Void)?, reconnect: Bool = false) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: icon).font(.largeTitle).foregroundStyle(Theme.accent)
-            Text(title).font(.headline)
-            Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if let retry {
-                Button("Réessayer", action: retry).buttonStyle(.borderedProminent).tint(Theme.accent)
-            }
-            if reconnect, let store {
-                NavigationLink("Reconnecter ce serveur") {
-                    PlexConnectView(store: store, reconnecting: server)
-                }
-                .buttonStyle(.borderedProminent).tint(Theme.accent)
-            }
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
