@@ -123,9 +123,13 @@ section « Spécification par écran »)** — on la reproduit à l'identique c�
 idiomes Apple (`NavigationSplitView` iPad, Dynamic Type, VoiceOver, AirPlay/PiP). Le détail
 du mapping et des écrans est dans `docs/PORT-SPEC.md`. Résumé des exigences non négociables :
 
-- **Cadre / Accueil** : onglets « Direct / Films / Séries » en tête (place au logo à droite) ;
-  barre d'onglets du bas **icônes seules** (Accueil, Recherche, Favoris, Téléchargements,
-  Réglages) ; icône active **gris → jaune/orangé**. iPad large = `NavigationSplitView`.
+- **Cadre / Accueil** : en-tête à **sous-onglets** `SectionTabs` (dans `HomeView`), place au
+  logo à droite — **Direct / Films / Séries / Appareil / Plex** (icône + libellé, assets
+  `icon_<base>_on`/`icon_<base>_off`, actif coloré / inactif gris, règle « gris → orangé »).
+  **Plex est le 5ᵉ sous-onglet = le point d'entrée du module Plex** (ouvre l'accueil Plex ; voir
+  le bullet « Plex » plus bas). Barre d'onglets du **bas** **icônes seules** (Accueil, Recherche,
+  Favoris, Téléchargements, Réglages) ; icône active **gris → jaune/orangé**. iPad large =
+  `NavigationSplitView`.
 - **Direct** : grille EPG façon téléviseur (colonne figée + timeline 12 h, en-têtes
   collants) ; appui long chaîne → favori / cacher ; clic sur case horaire → détails + lien
   IMDb ; nom de chaîne qui **défile** ; catégorie synthétique **« Favoris »** en tête.
@@ -145,6 +149,15 @@ du mapping et des écrans est dans `docs/PORT-SPEC.md`. Résumé des exigences n
   drag vertical **droite = volume / gauche = luminosité** ; **Direct** : drag horizontal =
   chaîne ±, et **logo+nom de chaîne 5 s** au changement ; VOD : scrub, recul 1 min/avance 10 s,
   reprise de lecture, sélecteur **langue/sous-titres**.
+- **Plex** — module **en conception**, spéc. détaillée :
+  `docs/superpowers/specs/2026-12-04-plex-interface-design.md`. Aucun écran Plex n'est codé à ce
+  jour (seul le protocole `MediaProvider` l'anticipe). Décisions actées : Plex = **5ᵉ sous-onglet**
+  de l'Accueil (point d'entrée manquant) ; à l'ouverture, **écran d'accueil Plex** peuplé des
+  **hubs renvoyés par le serveur** (Continuer à regarder, Récemment ajouté — Films, Meilleurs
+  films non vus, + les autres sections selon les réglages du serveur) ; **bouton
+  « Bibliothèques/serveurs »** en tête (choix serveur + bibliothèque). S'appuiera sur un futur
+  `PlexProvider` conforme à `MediaProvider`. **Gate brainstorming : rien n'est codé avant
+  validation du design** (le reste des écrans Plex est encore à spécifier).
 
 ## Sécurité (voir `docs/security.md`)
 
