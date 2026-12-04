@@ -74,11 +74,18 @@ struct SearchView: View {
     @State private var presentation: PlayerPresentation?
     @FocusState private var searchFocused: Bool
     @State private var didAutoFocus = false
+    /// Volet Plex (Task 15), additif : `plexVM` est inerte tant que `plex == nil`.
+    @StateObject private var plexVM: PlexSearchViewModel
+    private let plex: PlexSearchAccess?
     private let container: AppContainer
 
-    init(container: AppContainer) {
+    /// `plex` = `nil` tant que `AppContainer` n'expose pas de serveur Plex actif (câblage Task 16 :
+    /// `SearchView(container:, plex: container.plexSearchAccess())`). Défaut = comportement historique.
+    init(container: AppContainer, plex: PlexSearchAccess? = nil) {
         self.container = container
+        self.plex = plex
         _vm = StateObject(wrappedValue: SearchViewModel(container: container))
+        _plexVM = StateObject(wrappedValue: PlexSearchViewModel(source: plex?.search))
     }
 
     private var queryIsShort: Bool {
@@ -103,7 +110,10 @@ struct SearchView: View {
                 try? await Task.sleep(for: .milliseconds(300))
                 searchFocused = true
             }
-            .onChange(of: vm.query) { _ in vm.search() }
+            .onChange(of: vm.query) { _ in
+                vm.search()                          // FTS local : instantané, inchangé
+                plexVM.update(query: vm.query)       // Plex : débouncé/annulable, sans effet si inactif
+            }
             .fullScreenCover(item: $presentation) { p in
                 PlayerView(request: p.request, onClose: { presentation = nil })
             }
@@ -145,7 +155,7 @@ struct SearchView: View {
             } else {
                 recentsList
             }
-        } else if !vm.hasResults {
+        } else if !vm.hasResults && !plexVM.hasVisibleContent {
             ContentUnavailableView.search(text: vm.query)
         } else {
             resultsList
@@ -212,6 +222,80 @@ struct SearchView: View {
                     }
                 }
             }
+            plexSections
+        }
+    }
+
+    // MARK: - Plex (Task 15, additif)
+
+    @ViewBuilder private var plexSections: some View {
+        if let plex {
+            if !plexVM.plexMovieResults.isEmpty {
+                Section(String(localized: "Plex · Films")) {
+                    ForEach(plexVM.plexMovieResults) { item in
+                        NavigationLink {
+                            PlexMovieDetailView(item: item, source: plex.detail,
+                                                store: plex.store, server: plex.server)
+                        } label: {
+                            plexRow(item)
+                        }
+                        .simultaneousGesture(TapGesture().onEnded { vm.commitRecent() })
+                    }
+                }
+            }
+            if !plexVM.plexSeriesResults.isEmpty {
+                Section(String(localized: "Plex · Séries")) {
+                    ForEach(plexVM.plexSeriesResults) { item in
+                        NavigationLink {
+                            PlexSeriesDetailView(item: item, source: plex.detail,
+                                                 store: plex.store, server: plex.server)
+                        } label: {
+                            plexRow(item)
+                        }
+                        .simultaneousGesture(TapGesture().onEnded { vm.commitRecent() })
+                    }
+                }
+            }
+            plexStatusSection
+        }
+    }
+
+    private func plexRow(_ item: PlexItem) -> some View {
+        HStack {
+            Text(verbatim: item.title)          // titre serveur = donnée hostile : affiché tel quel
+            if let year = item.year {
+                Spacer()
+                Text(verbatim: String(year)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Indicateur discret : chargement en cours, ou erreur Plex (les résultats locaux restent intacts).
+    @ViewBuilder private var plexStatusSection: some View {
+        switch plexVM.phase {
+        case .loading:
+            Section(String(localized: "Plex")) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Recherche Plex…").font(.footnote).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        case .tokenExpired:
+            Section(String(localized: "Plex")) {
+                NavigationLink {
+                    PlexServersView(store: plex?.store)
+                } label: {
+                    Label(String(localized: "Jeton Plex expiré. Corriger"), systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+            }
+        case .error(let message):
+            Section(String(localized: "Plex")) {
+                Text(verbatim: message).font(.footnote).foregroundStyle(.secondary)
+            }
+        case .idle, .loaded:
+            EmptyView()
         }
     }
 }
