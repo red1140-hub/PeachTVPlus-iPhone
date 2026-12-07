@@ -344,7 +344,7 @@ struct PlexMovieDetailView: View {
     @ViewBuilder
     private var backdrop: some View {
         if let url = vm.backdropURL() {
-            AsyncImage(url: url) { phase in
+            PlexAsyncImage(url: url) { phase in
                 if case .success(let image) = phase {
                     image.resizable().scaledToFill().opacity(0.18)
                 } else {
@@ -372,7 +372,7 @@ struct PlexMovieDetailView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
-            PosterThumb(posterURL: vm.posterURL()?.absoluteString)
+            PosterThumb(posterURL: vm.posterURL()?.absoluteString, plexUncached: true)
                 .aspectRatio(2.0 / 3.0, contentMode: .fit)
                 .frame(maxWidth: isRegular ? 240 : 120)
             VStack(alignment: .leading, spacing: 8) {
@@ -457,10 +457,12 @@ struct PlexMovieDetailView: View {
             ZStack {
                 Circle().fill(Color(white: 0.12))
                 if let url = vm.photoURL(for: person) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        ProgressView()
+                    PlexAsyncImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            ProgressView()
+                        }
                     }
                 } else {
                     Image(systemName: "person.fill").foregroundStyle(Theme.accent)

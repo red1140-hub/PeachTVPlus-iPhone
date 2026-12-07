@@ -264,7 +264,8 @@ struct PlexLibraryView: View {
     private func cell(_ item: PlexItem) -> some View {
         let card = PosterCard(title: item.title,
                               posterURL: vm.imageURL(for: item.thumbPath, width: 324, height: 486)?.absoluteString,
-                              rating: item.rating)
+                              rating: item.rating,
+                              plexUncached: true)
         switch item.type {
         case .movie:
             // `PlexProvider` (source réelle) est aussi une `PlexMovieSource` ; une doublure de test non.

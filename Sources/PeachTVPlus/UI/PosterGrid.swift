@@ -14,18 +14,31 @@ struct PosterCard: View {
     let title: String
     let posterURL: String?
     var rating: Double? = nil
+    /// `true` pour une affiche **Plex** (URL à jeton) : chargée via `PlexAsyncImage` (sans cache
+    /// disque). `false` (défaut) = chemin Xtream inchangé (`AsyncImage`).
+    var plexUncached: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.12))
                 if let url = posterURL.flatMap({ URL(string: $0) }) {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let image): image.resizable().scaledToFill()
-                        case .empty:   ProgressView()
-                        case .failure: placeholder
-                        @unknown default: placeholder
+                    if plexUncached {
+                        PlexAsyncImage(url: url) { phase in
+                            switch phase {
+                            case .success(let image): image.resizable().scaledToFill()
+                            case .empty:   ProgressView()
+                            case .failure: placeholder
+                            }
+                        }
+                    } else {
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case .success(let image): image.resizable().scaledToFill()
+                            case .empty:   ProgressView()
+                            case .failure: placeholder
+                            @unknown default: placeholder
+                            }
                         }
                     }
                 } else {
@@ -68,15 +81,27 @@ struct PosterCard: View {
 /// Vignette d'affiche simple (fiche détail) : remplit un cadre fixe, repli néon.
 struct PosterThumb: View {
     let posterURL: String?
+    /// `true` pour une affiche **Plex** (sans cache disque) ; `false` = chemin Xtream inchangé.
+    var plexUncached: Bool = false
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.12))
             if let url = posterURL.flatMap({ URL(string: $0) }) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    ProgressView()
+                if plexUncached {
+                    PlexAsyncImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                } else {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        ProgressView()
+                    }
                 }
             } else {
                 Image(systemName: "film").font(.title).foregroundStyle(Theme.accent)

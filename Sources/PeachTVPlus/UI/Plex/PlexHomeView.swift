@@ -201,11 +201,11 @@ struct PlexItemCard: View {
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.12))
                 if let imageURL {
-                    AsyncImage(url: imageURL) { phase in
+                    PlexAsyncImage(url: imageURL) { phase in
                         switch phase {
                         case .success(let image): image.resizable().scaledToFill()
                         case .empty:   ProgressView()
-                        default:       placeholder
+                        case .failure: placeholder
                         }
                     }
                 } else {

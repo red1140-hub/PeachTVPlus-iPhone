@@ -121,7 +121,8 @@ struct PlexActorTitlesView: View {
     private func cell(_ item: PlexItem) -> some View {
         let card = PosterCard(title: item.title,
                               posterURL: vm.imageURL(for: item.thumbPath, width: 324, height: 486)?.absoluteString,
-                              rating: item.rating)
+                              rating: item.rating,
+                              plexUncached: true)
         switch item.type {
         case .movie:
             NavigationLink {
