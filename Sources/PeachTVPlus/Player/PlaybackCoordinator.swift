@@ -46,6 +46,11 @@ final class PlaybackCoordinator: ObservableObject {
     /// obsolète (nouvelle lecture, bascule, stop) se désamorce tout seul.
     private var epoch = 0
 
+    /// Consentement HTTP par hôte : recontrôlé avant chaque démarrage de moteur et pendant la lecture
+    /// (URL Plex `http` à jeton uniquement). `nil` = aucun contrôle (Xtream, tests). Posé par
+    /// `PlayerView` avant `play`.
+    var consent: CleartextConsent?
+
     #if canImport(UIKit)
     private weak var renderSurface: UIView?
     #endif
@@ -100,6 +105,22 @@ final class PlaybackCoordinator: ObservableObject {
 
     func seek(to seconds: Double) { engine?.seek(to: seconds) }
 
+    /// Recontrôle le consentement HTTP pendant la lecture (appelé par le ticker de `PlayerView`) :
+    /// révoqué ⇒ moteur arrêté et erreur FR. Sans effet hors URL Plex `http` à jeton.
+    func recheckConsent() {
+        guard engine != nil, let url = currentURL,
+              let error = PlaybackConsentGuard.blockingError(for: url, consent: consent) else { return }
+        blockPlayback(error)
+    }
+
+    private func blockPlayback(_ error: PlaybackError) {
+        epoch &+= 1                 // désamorce tout retry en attente
+        engine?.onStateChange = nil
+        engine?.stop()
+        engine = nil
+        state = .failed(error)
+    }
+
     var currentTimeSeconds: Double? { engine?.currentTimeSeconds }
     var durationSeconds: Double? { engine?.durationSeconds }
 
@@ -116,6 +137,12 @@ final class PlaybackCoordinator: ObservableObject {
 
     private func start(kind: PlaybackEngineKind) {
         guard let url = currentURL else { return }
+        // Recontrôle du consentement avant tout (re)démarrage (play, bascule, retry) : le jeton Plex
+        // ne part jamais en clair après révocation.
+        if let error = PlaybackConsentGuard.blockingError(for: url, consent: consent) {
+            blockPlayback(error)
+            return
+        }
         epoch &+= 1                 // invalide les retry programmés avant ce (re)démarrage
 
         engine?.onStateChange = nil

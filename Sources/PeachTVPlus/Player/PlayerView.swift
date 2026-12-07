@@ -48,6 +48,9 @@ struct PlayerView: View {
     var onProgress: ((_ positionSeconds: Int, _ durationSeconds: Int?) -> Void)? = nil
 
     @StateObject private var coordinator = PlaybackCoordinator()
+    /// Fournit le consentement HTTP recontrôlé par le coordinateur (URL Plex `http` à jeton). `nil`
+    /// hors shell (previews/tests) ⇒ aucun recontrôle.
+    @Environment(\.appContainer) private var container
     @StateObject private var volume = SystemVolumeController()
     @ObservedObject private var cast = CastManager.shared
     @State private var wasCasting = false
@@ -120,11 +123,12 @@ struct PlayerView: View {
         .statusBarHidden(true)
         .onAppear {
             baselineBrightness = Double(UIScreen.main.brightness)
+            coordinator.consent = container?.consent
             if cast.isConnected {
                 // Session Cast déjà active (zapping / épisode suivant) : on envoie le nouveau média
                 // au récepteur sans relancer la lecture locale.
                 wasCasting = true
-                cast.loadCurrentMedia(request: request, artworkURL: channelLogoURL)
+                loadCastMediaIfAllowed()
             } else {
                 coordinator.play(url: request.url, isLive: request.isLive, profile: request.profile)
             }
@@ -141,14 +145,20 @@ struct PlayerView: View {
             if newState == .connected, !wasCasting {
                 wasCasting = true
                 coordinator.pause()
-                cast.loadCurrentMedia(request: request, artworkURL: channelLogoURL)
+                loadCastMediaIfAllowed()
             } else if newState != .connected, wasCasting {
                 // Fin de la diffusion : le lecteur local reprend (relance, utile surtout en Direct).
                 wasCasting = false
                 coordinator.play(url: request.url, isLive: request.isLive, profile: request.profile)
             }
         }
-        .onReceive(ticker) { _ in refreshProgress() }
+        .onReceive(ticker) { _ in
+            coordinator.recheckConsent()    // révocation du consentement HTTP pendant la lecture
+            if cast.isConnected, cast.isPlaying, castConsentError != nil {
+                cast.stopMedia()            // consentement révoqué pendant une diffusion Cast
+            }
+            refreshProgress()
+        }
         .onChange(of: coordinator.state) { newState in
             if newState == .ended { fireEndedOnce() }
         }
@@ -453,9 +463,25 @@ struct PlayerView: View {
         .padding()
     }
 
+    /// Erreur de consentement HTTP pour l'URL réellement castée (variante HLS comprise) ; `nil` = OK.
+    /// Ne vise que les URL `http` à jeton Plex (fail-open sans consentement injecté).
+    private var castConsentError: PlaybackError? {
+        PlaybackConsentGuard.blockingError(for: CastMediaPlan.make(for: request).url,
+                                           consent: container?.consent)
+    }
+
+    /// Charge le média sur le récepteur sauf si le consentement HTTP est révoqué (le jeton ne part pas).
+    private func loadCastMediaIfAllowed() {
+        guard castConsentError == nil else {
+            cast.stopMedia()
+            return
+        }
+        cast.loadCurrentMedia(request: request, artworkURL: channelLogoURL)
+    }
+
     private func handleErrorAction(_ error: PlaybackError) {
         switch error.kind {
-        case .accessDenied, .schemeRejected, .unsupportedFormat, .unreadableContainer:
+        case .accessDenied, .schemeRejected, .unsupportedFormat, .unreadableContainer, .cleartextBlocked:
             onClose()   // définitif : l'action ramène en arrière
         default:
             coordinator.play(url: request.url, isLive: request.isLive, profile: request.profile)

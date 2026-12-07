@@ -19,16 +19,22 @@ enum AppDatabase {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true)
-        var url = support.appendingPathComponent(catalogFileName)
+        let url = support.appendingPathComponent(catalogFileName)
+        return CatalogStore(writer: try openProtectedQueue(at: url))
+    }
 
+    /// Ouvre la base sur disque avec : classe de protection de données posée **avant** l'ouverture
+    /// (fichier créé protégé) puis ré-appliquée après migration (WAL/SHM compris), et exclusion de la
+    /// sauvegarde iCloud (H2, port Android). Le tout best-effort : un échec ne bloque pas le démarrage.
+    /// `completeUntilFirstUserAuthentication` : voir `DatabaseFileProtection` (audit M1, `resumeData`).
+    private static func openProtectedQueue(at fileURL: URL) throws -> DatabaseQueue {
+        var url = fileURL
+        DatabaseFileProtection.prepare(path: url.path)
         let queue = try DatabaseQueue(path: url.path)
         try migrator.migrate(queue)
-
-        // H2 (port Android) : la base de cache DOIT sortir de la sauvegarde iCloud.
-        // Best-effort : un échec d'exclusion ne doit pas empêcher l'app de démarrer.
+        DatabaseFileProtection.apply(toDatabaseAt: url.path)
         try? url.excludeFromBackup()
-
-        return CatalogStore(writer: queue)
+        return queue
     }
 
     /// Base **en mémoire** — tests, previews. Aucune écriture disque.
@@ -46,11 +52,8 @@ enum AppDatabase {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true)
-        var url = support.appendingPathComponent(catalogFileName)
-        let queue = try DatabaseQueue(path: url.path)
-        try migrator.migrate(queue)
-        try? url.excludeFromBackup()
-        return DownloadStore(writer: queue)
+        let url = support.appendingPathComponent(catalogFileName)
+        return DownloadStore(writer: try openProtectedQueue(at: url))
     }
 
     /// Store des téléchargements **en mémoire** — tests.
@@ -69,10 +72,8 @@ enum AppDatabase {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true)
-        var url = support.appendingPathComponent(catalogFileName)
-        let queue = try DatabaseQueue(path: url.path)
-        try migrator.migrate(queue)
-        try? url.excludeFromBackup()
+        let url = support.appendingPathComponent(catalogFileName)
+        let queue = try openProtectedQueue(at: url)
         return (CatalogStore(writer: queue), DownloadStore(writer: queue))
     }
 

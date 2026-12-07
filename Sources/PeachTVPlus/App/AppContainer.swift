@@ -146,12 +146,28 @@ final class AppContainer: ObservableObject {
             // a effacé les lignes avant qu'un `remove` n'ait relu son chemin.
             downloadManager.purgeAllFiles()
             SearchViewModel.wipeRecents()   // efface l'historique de recherche local (loi 25)
-            // Plex : serveurs + jetons (Keychain) + consentements HTTP par hôte.
-            PlexDataPurge.wipe(store: plexStore, consent: consent)
+            // Plex : serveurs + jetons (Keychain) + consentements HTTP par hôte + caches.
+            wipePlexIdentityAndCaches()
             consent.revokeAll()             // « tout effacer » : consentements Xtream aussi
-            PlexImageMemoryCache.shared.removeAll()
-            plexAccess.refresh()
         }
         refreshVault()
+    }
+
+    /// Partie Plex de « tout effacer » : serveurs + jetons + UUID d'appareil (`PlexDataPurge.wipe`),
+    /// consentements HTTP des hôtes Plex, cache image mémoire, puis recalcul de l'accès actif.
+    private func wipePlexIdentityAndCaches() {
+        PlexDataPurge.wipe(store: plexStore, consent: consent)
+        PlexImageMemoryCache.shared.removeAll()
+        plexAccess.refresh()
+    }
+
+    /// « Effacer les données Plex » (Réglages) : retire les téléchargements `plex:` (fichiers compris)
+    /// puis serveurs, jetons, UUID d'appareil et consentements HTTP Plex. **Ne touche pas** aux données
+    /// Xtream (listes, catalogue, favoris, téléchargements Xtream, consentements d'hôtes non-Plex).
+    /// Réutilise les mêmes helpers que la purge « dernière liste » de `removePlaylist` (loi 25).
+    func purgeAllPlexData() {
+        let records = (try? downloadStore.all()) ?? []
+        removeDownloads(keys: PlexDataPurge.plexDownloadKeys(in: records), records: records)
+        wipePlexIdentityAndCaches()
     }
 }

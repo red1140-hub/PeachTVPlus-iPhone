@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var isSyncing = false
     @State private var editing: Playlist?
     @State private var wifiOnly: Bool
+    @State private var showPlexPurgeConfirm = false
 
     private var container: AppContainer { session.container }
 
@@ -24,6 +25,7 @@ struct SettingsView: View {
                 catalogSection
                 SpeedTestSection(container: container)
                 channelsSection
+                plexSection
                 aboutSection
                 accountSection
             }
@@ -132,6 +134,25 @@ struct SettingsView: View {
             } label: {
                 Label("Chaînes cachées", systemImage: "eye.slash")
             }
+        }
+    }
+
+    /// Chemin « tout effacer » pour un utilisateur Plex-seul (sans liste Xtream). N'affecte pas Xtream.
+    private var plexSection: some View {
+        Section {
+            Button("Effacer les données Plex", role: .destructive) { showPlexPurgeConfirm = true }
+                .confirmationDialog("Effacer les données Plex ?",
+                                    isPresented: $showPlexPurgeConfirm,
+                                    titleVisibility: .visible) {
+                    Button("Effacer les données Plex", role: .destructive) { container.purgeAllPlexData() }
+                    Button("Annuler", role: .cancel) {}
+                } message: {
+                    Text("Cela supprime vos serveurs Plex, leurs jetons, les téléchargements Plex et les autorisations HTTP Plex. Vos listes Xtream ne sont pas touchées. Cette action est irréversible.")
+                }
+        } header: {
+            Text("Plex")
+        } footer: {
+            Text("Retire toutes les données Plex de cet appareil.")
         }
     }
 

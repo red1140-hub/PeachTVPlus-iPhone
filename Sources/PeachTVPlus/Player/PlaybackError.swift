@@ -72,8 +72,8 @@ extension PlaybackError {
         case .appTransportSecurityRequiresSecureConnection:
             return PlaybackError(kind: .cleartextBlocked,
                                  title: "Connexion non sécurisée bloquée.",
-                                 message: "Autoriser le HTTP pour ce serveur ?",
-                                 action: "Autoriser le HTTP")
+                                 message: "Le HTTP n'est pas autorisé pour ce serveur. Autorisez-le dans les Réglages de la liste.",
+                                 action: "Retour")
         case .unsupportedURL:
             return PlaybackError(kind: .schemeRejected,
                                  title: "Flux refusé (adresse non autorisée).",
@@ -90,6 +90,12 @@ extension PlaybackError {
     /// Décrochage du direct — **silencieux** (re-seek automatique au bord direct).
     static let behindLive = PlaybackError(kind: .behindLive,
                                           title: "", message: "", action: "", isSilent: true)
+
+    /// Consentement HTTP révoqué pour un serveur Plex (jeton en query) : lecture refusée/arrêtée.
+    static let cleartextRevoked = PlaybackError(kind: .cleartextBlocked,
+                                                title: "Accès indisponible pour ce serveur.",
+                                                message: "Le HTTP n'est plus autorisé pour ce serveur.",
+                                                action: "Retour")
 
     /// Les deux moteurs ont échoué sur un format/conteneur (après bascule auto).
     static let unsupported = PlaybackError(kind: .unsupportedFormat,

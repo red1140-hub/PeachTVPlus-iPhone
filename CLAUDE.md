@@ -156,6 +156,21 @@ du mapping et des écrans est dans `docs/PORT-SPEC.md`. Résumé des exigences n
   `AppContainer.shared` dans l'UI Plex) ; purge loi 25 (`PlexDataPurge`) accrochée à
   `removePlaylist` (dernière liste ⇒ jetons + serveurs + consentements HTTP + téléchargements `plex:`).
   Pas de `NavigationSplitView` global : Plex = pile + grilles adaptatives, comme Films/Séries.
+- **Plex — suivis audit sécurité (à valider par la CI)** :
+  **M1** : `catalogue.sqlite` (+ `-wal/-shm/-journal`) est posé en `FileProtectionType.completeUntilFirstUserAuthentication`
+  (`Security/DatabaseFileProtection`, appelé par `AppDatabase.openProtectedQueue` : fichier créé protégé AVANT
+  l'ouverture GRDB, ré-appliqué après migration) — PAS `.complete` (le téléchargement background écrit écran
+  verrouillé ; cohérent Keychain `AfterFirstUnlock`). Raison : `resumeData` (table `downloads`) peut contenir la
+  requête d'origine donc `X-Plex-Token`. Jeton en en-tête plutôt qu'en query : écarté (resumeData embarque aussi
+  les en-têtes ⇒ aucun gain). Bénéfice identique pour les identifiants Xtream de la même base (non refondu).
+  **Effacer Plex** : `AppContainer.purgeAllPlexData()` + bouton Réglages « Effacer les données Plex » (confirmation) ;
+  n'efface PAS Xtream. **Consentement HTTP en lecture** : `PlaybackConsentGuard` (URL `http` à `X-Plex-Token`
+  seulement) recontrôlé dans `PlaybackCoordinator.start` (play/bascule/retry) et toutes les 0,5 s par le ticker de
+  `PlayerView` (`recheckConsent`) ⇒ moteur arrêté + « Accès indisponible pour ce serveur » (l'erreur `.cleartextBlocked`
+  ferme l'écran, comme le blocage ATS). **Cast couvert** : `PlayerView.loadCastMediaIfAllowed()` applique
+  `PlaybackConsentGuard` à l'URL réellement castée (`CastMediaPlan.make`) avant `loadCurrentMedia`, et le ticker 0,5 s
+  fait `cast.stopMedia()` si le consentement est révoqué en diffusion. Limite : détection au tick (≤ 0,5 s) ; un flux
+  déjà tamponné par le moteur peut finir sa requête en cours.
 - **Plex** — module (historique de conception), spéc. détaillée :
   `docs/superpowers/specs/2026-12-04-plex-interface-design.md`. Aucun écran Plex n'est codé à ce
   jour (seul le protocole `MediaProvider` l'anticipe). Décisions actées : Plex = **5ᵉ sous-onglet**
