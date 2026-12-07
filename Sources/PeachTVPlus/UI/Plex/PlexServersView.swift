@@ -5,10 +5,11 @@ import SwiftUI
 // Choix d'architecture (documentés) :
 // - Rechargement de l'accueil : à chaque changement du serveur actif, le VM poste
 //   `Notification.Name.plexActiveServerDidChange` (centre injectable). Aucune donnée sensible
-//   n'y circule (ni jeton ni URL). L'accueil s'y abonnera au câblage Task 16
-//   (`.onReceive(...) { Task { await vm.reload() } }` + reconstruction de la source du serveur actif).
+//   n'y circule (ni jeton ni URL). `PlexActiveAccessModel` (AppContainer) s'y abonne, reconstruit le
+//   provider du serveur actif et incrémente `epoch` ; `PlexHomeView` et la recherche rechargent.
 // - Navigation : l'écran est **poussé** dans la `NavigationStack` de `PlexHomeView` (liste adaptative
-//   iPhone/iPad). La vue `NavigationSplitView` globale iPad est planifiée Task 16.
+//   iPhone/iPad). Aucun `NavigationSplitView` global n'existe dans l'app (Films/Séries = pile + grille
+//   adaptative) : Plex suit la même convention.
 
 extension Notification.Name {
     /// Posté (thread principal) quand le serveur Plex actif change (bascule ou retrait du serveur actif).
@@ -38,6 +39,14 @@ struct LivePlexServerBackend: PlexServerBackend {
         await makeAPI(server, token).api.ping()
     }
 }
+
+/// Purge des téléchargements d'un serveur retiré. `AppContainer` s'y conforme.
+@MainActor
+protocol PlexServerCleanup: AnyObject {
+    func removePlexDownloads(serverId: String)
+}
+
+extension AppContainer: PlexServerCleanup {}
 
 enum PlexReachability: Equatable {
     case online, offline, checking
@@ -69,6 +78,15 @@ final class PlexServersViewModel: ObservableObject {
     private let store: PlexCredentialStore?
     private let backend: PlexServerBackend
     private let center: NotificationCenter
+    private var consent: CleartextConsent?
+    private var cleanup: PlexServerCleanup?
+
+    /// Branche (une fois) le consentement HTTP et la purge des téléchargements, fournis par la vue
+    /// depuis `AppContainer` (inchangé pour les tests qui n'en ont pas besoin).
+    func attachCleanup(consent: CleartextConsent?, downloads: PlexServerCleanup?) {
+        if self.consent == nil { self.consent = consent }
+        if cleanup == nil { cleanup = downloads }
+    }
 
     init(store: PlexCredentialStore?, backend: PlexServerBackend, center: NotificationCenter = .default) {
         self.store = store
@@ -100,8 +118,19 @@ final class PlexServersViewModel: ObservableObject {
     func remove(_ id: String) async {
         guard let store else { return }
         let previousActive = store.activeServerId
+        let removed = servers.first { $0.id == id }?.server
         store.remove(serverId: id)
         syncFromStore()
+        // Loi 25 : consentement HTTP de l'hôte (si plus aucun autre serveur ne le partage), téléchargements
+        // `plex:<id>` (fichiers compris) et images en mémoire du serveur retiré.
+        if let removed {
+            if !PlexDataPurge.hostIsShared(removed.address.host, amongRemaining: servers.map(\.server)),
+               let host = removed.address.host {
+                consent?.revoke(host: host)
+            }
+            cleanup?.removePlexDownloads(serverId: id)
+        }
+        PlexImageMemoryCache.shared.removeAll()
         if previousActive == id {
             center.post(name: .plexActiveServerDidChange, object: nil)
             await loadLibraries()
@@ -181,9 +210,10 @@ final class PlexServersViewModel: ObservableObject {
 struct PlexServersView: View {
     @StateObject private var vm: PlexServersViewModel
     @State private var pendingRemoval: PlexServer?
+    @Environment(\.appContainer) private var container
     private let store: PlexCredentialStore?
 
-    /// Défauts = Plex pas câblé (Task 16) : `PlexHomeView` appelle `PlexServersView()` sans changer.
+    /// Les appelants de prod passent `container.plexStore` ; `store == nil` = doublure/preview.
     init(store: PlexCredentialStore? = nil, backend: PlexServerBackend = LivePlexServerBackend()) {
         self.store = store
         _vm = StateObject(wrappedValue: PlexServersViewModel(store: store, backend: backend))
@@ -198,6 +228,7 @@ struct PlexServersView: View {
         .background(Theme.background)
         .navigationTitle(Text("Serveurs et bibliothèques"))
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { vm.attachCleanup(consent: container?.consent, downloads: container) }
         .task {
             await vm.load()
             await vm.refreshStatus()
@@ -314,7 +345,7 @@ struct PlexServersView: View {
     // MARK: Bibliothèques
 
     /// Source du serveur actif (jeton lu au Keychain). `nil` si pas de store / serveur / jeton →
-    /// `PlexLibraryView` affiche alors un état cohérent. Câblage définitif via `AppContainer` : Task 16.
+    /// `PlexLibraryView` affiche alors un état cohérent. Construction via `PlexActiveAccessFactory`.
     private func activeLibrarySource() -> PlexLibrarySource? {
         guard let store, let id = vm.activeServerId, let server = vm.activeServer,
               let token = store.token(for: id) else { return nil }

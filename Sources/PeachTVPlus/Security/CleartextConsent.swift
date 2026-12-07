@@ -26,6 +26,13 @@ final class CleartextConsent: @unchecked Sendable {
     func grant(host: String) { defaults.set(true, forKey: key(host)) }
     func revoke(host: String) { defaults.removeObject(forKey: key(host)) }
 
+    /// Révoque **tous** les consentements (« tout effacer », loi 25).
+    func revokeAll() {
+        defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix("cleartext.consent.") }
+            .forEach { defaults.removeObject(forKey: $0) }
+    }
+
     /// À appeler **avant** tout envoi d'identifiants. `false` ⇒ bloquer et demander le
     /// consentement. HTTPS toujours autorisé ; HTTP seulement si consenti ; tout autre
     /// schéma refusé (cf. allowlist `URLGuard`).

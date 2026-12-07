@@ -218,11 +218,11 @@ struct PlexStateView: View {
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.accent)
             } else if allowServersFallback {
-                NavigationLink(String(localized: "Corriger")) { PlexServersView() }
+                NavigationLink(String(localized: "Corriger")) { PlexServersView(store: store) }
                     .buttonStyle(.borderedProminent).tint(Theme.accent)
             }
         case .addServer:
-            NavigationLink(String(localized: "Ajouter un serveur")) { PlexServersView() }
+            NavigationLink(String(localized: "Ajouter un serveur")) { PlexServersView(store: store) }
                 .buttonStyle(.borderedProminent).tint(Theme.accent)
         }
     }

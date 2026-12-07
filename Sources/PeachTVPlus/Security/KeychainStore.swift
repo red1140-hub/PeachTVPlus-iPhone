@@ -63,6 +63,17 @@ struct KeychainStore {
         }
     }
 
+    /// Efface **tous** les items du service (même si un blob d'index est illisible). À n'utiliser que
+    /// sur un service dédié (ex. `com.peachtvplus.app.plex`) — wipe loi 25.
+    func removeAll() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
     private func baseQuery(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,

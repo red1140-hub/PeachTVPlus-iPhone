@@ -149,7 +149,14 @@ du mapping et des écrans est dans `docs/PORT-SPEC.md`. Résumé des exigences n
   drag vertical **droite = volume / gauche = luminosité** ; **Direct** : drag horizontal =
   chaîne ±, et **logo+nom de chaîne 5 s** au changement ; VOD : scrub, recul 1 min/avance 10 s,
   reprise de lecture, sélecteur **langue/sous-titres**.
-- **Plex** — module **en conception**, spéc. détaillée :
+- **Plex — câblage Task 16 (à valider par la CI)** : `AppContainer` expose `plexStore`,
+  `plexAccess` (`PlexActiveAccessModel` : serveur actif + `PlexProvider` réel, recalculé sur
+  `plexActiveServerDidChange`, `epoch` pour recharger), `plexSearchAccess()` ; résolveur `plex:` branché
+  dans `DownloadSourceRouter` ; `AppContainer` injecté aux écrans par `\.appContainer` (plus de
+  `AppContainer.shared` dans l'UI Plex) ; purge loi 25 (`PlexDataPurge`) accrochée à
+  `removePlaylist` (dernière liste ⇒ jetons + serveurs + consentements HTTP + téléchargements `plex:`).
+  Pas de `NavigationSplitView` global : Plex = pile + grilles adaptatives, comme Films/Séries.
+- **Plex** — module (historique de conception), spéc. détaillée :
   `docs/superpowers/specs/2026-12-04-plex-interface-design.md`. Aucun écran Plex n'est codé à ce
   jour (seul le protocole `MediaProvider` l'anticipe). Décisions actées : Plex = **5ᵉ sous-onglet**
   de l'Accueil (point d'entrée manquant) ; à l'ouverture, **écran d'accueil Plex** peuplé des

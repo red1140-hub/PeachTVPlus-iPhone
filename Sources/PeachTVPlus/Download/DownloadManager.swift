@@ -146,6 +146,13 @@ final class DownloadManager: NSObject {
         }
     }
 
+    /// Balayage FIFO mis en file **après** les `remove` déjà postés : supprime tout fichier du dossier
+    /// Downloads non référencé. À appeler juste après `store.clearAll()` (loi 25, « tout effacer »)
+    /// pour qu'aucun fichier ne survive si `clearAll` a gagné la course contre un `remove`.
+    func purgeAllFiles() {
+        workQueue.addOperation { [weak self] in self?.cleanOrphans() }
+    }
+
     /// Au démarrage : se rattacher aux tâches background survivantes, nettoyer les orphelins,
     /// relancer la file.
     func restore() {

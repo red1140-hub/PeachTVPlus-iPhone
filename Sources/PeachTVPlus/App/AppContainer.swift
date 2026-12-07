@@ -41,27 +41,49 @@ final class AppContainer: ObservableObject {
     /// choisis par l'utilisateur. Légère, sans base ni réseau.
     let localMediaStore = LocalMediaStore()
 
+    /// Coffre Keychain des serveurs/jetons Plex (thread-safe : lu par le délégué de téléchargement).
+    let plexStore: PlexCredentialStore
+    /// Plex **actif** (serveur + provider réel) ; `access == nil` ⇒ aucun serveur actif (écrans `.noServer`).
+    let plexAccess: PlexActiveAccessModel
+
     private let vault = CredentialsVault()
 
-    init(catalog: CatalogStore, downloads: DownloadStore, consent: CleartextConsent = CleartextConsent()) {
+    init(catalog: CatalogStore, downloads: DownloadStore, consent: CleartextConsent = CleartextConsent(),
+         plexStore: PlexCredentialStore = PlexCredentialStore()) {
         self.catalogStore = catalog
         self.downloadStore = downloads
         self.consent = consent
+        self.plexStore = plexStore
         self.repository = XtreamRepository(catalog: catalog)
         self.catalogSync = CatalogSyncService(repository: repository, catalog: catalog)
+        self.plexAccess = PlexActiveAccessModel(resolve: {
+            PlexActiveAccessFactory.make(store: plexStore, consent: consent)
+        })
 
         let vault = self.vault
-        // Résolution source-neutre : Xtream (`__cred__`) ; le résolveur Plex (`plex:`) sera câblé
-        // avec `PlexCredentialStore` (Task 9) via `DownloadSourceRouter(xtream:plex:)`.
+        // Résolution source-neutre : Xtream (`__cred__`) et Plex (`plex:<serverId>`, jeton relu au
+        // Keychain à la volée + garde-fou d'hôte dans `PlexDownloadSource.resolve`).
+        let plexResolver = PlexDownloadResolver(
+            serverLookup: { serverId in plexStore.servers().first { $0.id == serverId } },
+            tokenLookup: { serverId in plexStore.token(for: serverId) },
+            consent: consent)
         self.downloadManager = DownloadManager(
             store: downloads,
             resolver: DownloadSourceRouter(
                 xtream: XtreamDownloadSource { playlistId in vault.credentials(for: playlistId) },
-                plex: nil))
+                plex: plexResolver))
 
         refreshVault()
         AppContainer.shared = self
     }
+
+    /// Accès Plex du serveur actif, recalculé à la demande (`nil` si aucun serveur / jeton).
+    func plexActiveAccess() -> PlexActiveAccess? {
+        PlexActiveAccessFactory.make(store: plexStore, consent: consent)
+    }
+
+    /// Accès pour `SearchView(plex:)` : `nil` ⇒ la recherche Plex reste inerte.
+    func plexSearchAccess() -> PlexSearchAccess? { plexAccess.access?.searchAccess }
 
     /// Conteneur de production (base sur disque ; repli mémoire si la base est indisponible).
     static func live() -> AppContainer {
@@ -84,6 +106,23 @@ final class AppContainer: ObservableObject {
     /// Doit être appelé après toute mutation des listes (login, bascule, retrait).
     func refreshVault() { vault.set(repository.playlists) }
 
+    /// Supprime des téléchargements : met `manager.remove` en file ET supprime tout de suite (synchrone,
+    /// chemins capturés AVANT) les fichiers locaux — idempotent avec `manager.remove`.
+    private func removeDownloads(keys: [String], records: [DownloadRecord]) {
+        let wanted = Set(keys)
+        let paths = records.filter { wanted.contains($0.contentKey) }.compactMap(\.localPath)
+        for key in keys { downloadManager.remove(key) }
+        for path in paths { try? FileManager.default.removeItem(atPath: path) }
+    }
+
+    /// Retrait d'un serveur Plex : purge ses téléchargements (`plex:<serverId>`), fichiers compris.
+    func removePlexDownloads(serverId: String) {
+        let records = (try? downloadStore.all()) ?? []
+        let playlistId = PlexDownloadSource.playlistId(serverId: serverId)
+        removeDownloads(keys: records.filter { $0.playlistId == playlistId }.map(\.contentKey),
+                        records: records)
+    }
+
     /// Retrait d'une liste : annule + supprime ses téléchargements (fichiers compris), puis
     /// délègue au repository (qui purge le cache catalogue + le Keychain ; dernière liste →
     /// tout effacé, loi 25).
@@ -91,16 +130,27 @@ final class AppContainer: ObservableObject {
         // `manager.remove` fait annulation + suppression du FICHIER + suppression de la ligne,
         // le tout sur sa file. On NE purge PAS la table en parallèle ici : cela supprimerait la
         // ligne avant que l'op asynchrone n'ait lu le chemin local → fichier orphelin sur disque.
-        let keys = ((try? downloadStore.all()) ?? [])
-            .filter { $0.playlistId == id }
-            .map(\.contentKey)
-        for key in keys { downloadManager.remove(key) }
+        let records = (try? downloadStore.all()) ?? []
+        // Dernière liste ⇒ tout effacer (loi 25) : on retire aussi les téléchargements Plex (fichiers
+        // compris) par le même chemin `manager.remove`.
+        let isLastPlaylist = repository.playlists.allSatisfy { $0.id == id }
+        var keys = records.filter { $0.playlistId == id }.map(\.contentKey)
+        if isLastPlaylist { keys += PlexDataPurge.plexDownloadKeys(in: records) }
+        removeDownloads(keys: keys, records: records)
 
         repository.removePlaylist(id)
         // Dernière liste retirée : filet de sécurité (loi 25) si des lignes subsistaient.
         if repository.playlists.isEmpty {
             try? downloadStore.clearAll()
+            // Balayage FIFO APRÈS les `remove` en file : aucun fichier orphelin même si `clearAll`
+            // a effacé les lignes avant qu'un `remove` n'ait relu son chemin.
+            downloadManager.purgeAllFiles()
             SearchViewModel.wipeRecents()   // efface l'historique de recherche local (loi 25)
+            // Plex : serveurs + jetons (Keychain) + consentements HTTP par hôte.
+            PlexDataPurge.wipe(store: plexStore, consent: consent)
+            consent.revokeAll()             // « tout effacer » : consentements Xtream aussi
+            PlexImageMemoryCache.shared.removeAll()
+            plexAccess.refresh()
         }
         refreshVault()
     }

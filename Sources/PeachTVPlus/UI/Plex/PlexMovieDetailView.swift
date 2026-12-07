@@ -279,6 +279,7 @@ struct PlexMovieDetailView: View {
     @StateObject private var vm: PlexMovieDetailViewModel
     @State private var presentation: PlayerPresentation?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.appContainer) private var container
     @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 72
 
     private let source: PlexMovieSource?
@@ -315,7 +316,7 @@ struct PlexMovieDetailView: View {
         .background(Theme.background)
         .navigationTitle(Text(verbatim: vm.display.title))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { vm.attachDownloader(AppContainer.shared?.downloadManager) }
+        .onAppear { vm.attachDownloader(container?.downloadManager) }
         .task { await vm.load() }
         .refreshable { await vm.reload() }
         .fullScreenCover(item: $presentation, onDismiss: {
@@ -422,7 +423,7 @@ struct PlexMovieDetailView: View {
             .tint(Theme.accent)
             .disabled(vm.isPreparingPlayback || vm.phase == .noServer)
 
-            if vm.canDownload, let container = AppContainer.shared {
+            if vm.canDownload, let container {
                 DownloadControl(container: container, contentKey: vm.downloadKey) {
                     Task { await vm.download() }
                 }

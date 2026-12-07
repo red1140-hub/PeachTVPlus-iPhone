@@ -350,6 +350,7 @@ struct PlexSeriesDetailView: View {
     @StateObject private var vm: PlexSeriesDetailViewModel
     @State private var presentation: PlayerPresentation?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.appContainer) private var container
 
     private let store: PlexCredentialStore?
     private let server: PlexServer?
@@ -382,7 +383,7 @@ struct PlexSeriesDetailView: View {
         .background(Theme.background)
         .navigationTitle(Text(verbatim: vm.display.title))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { vm.attachDownloader(AppContainer.shared?.downloadManager) }
+        .onAppear { vm.attachDownloader(container?.downloadManager) }
         .task { await vm.load() }
         .refreshable { await vm.reload() }
         .fullScreenCover(item: $presentation, onDismiss: {
@@ -542,7 +543,7 @@ struct PlexSeriesDetailView: View {
             .disabled(vm.isPreparingPlayback)
             .accessibilityHint(Text("Lance la lecture de l'épisode"))
 
-            if vm.canDownload, let container = AppContainer.shared {
+            if vm.canDownload, let container {
                 DownloadControl(container: container, contentKey: vm.downloadKey(for: episode), compact: true) {
                     Task { await vm.download(episode) }
                 }

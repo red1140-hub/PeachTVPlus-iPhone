@@ -79,8 +79,8 @@ struct SearchView: View {
     private let plex: PlexSearchAccess?
     private let container: AppContainer
 
-    /// `plex` = `nil` tant que `AppContainer` n'expose pas de serveur Plex actif (câblage Task 16 :
-    /// `SearchView(container:, plex: container.plexSearchAccess())`). Défaut = comportement historique.
+    /// `plex` = `nil` s'il n'y a pas de serveur Plex actif (`MainShell` passe
+    /// `container.plexSearchAccess()`). Défaut = comportement historique.
     init(container: AppContainer, plex: PlexSearchAccess? = nil) {
         self.container = container
         self.plex = plex

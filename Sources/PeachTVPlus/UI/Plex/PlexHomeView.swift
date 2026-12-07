@@ -25,12 +25,22 @@ final class PlexHomeViewModel: ObservableObject {
     @Published private(set) var hubs: [PlexHub] = []
     @Published private(set) var phase: PlexLoadPhase = .loading
 
-    /// `nil` = aucun serveur Plex configuré (câblage `AppContainer` : Task 16).
-    private let source: PlexHomeSource?
+    /// `nil` = aucun serveur Plex actif (état `.noServer`).
+    private var source: PlexHomeSource?
+    private var generation = 0          // invalide les réponses périmées (changement de serveur actif)
 
     init(source: PlexHomeSource?) {
         self.source = source
         if source == nil { phase = .noServer }
+    }
+
+    /// Le serveur actif a changé (bascule, retrait, reconnexion) : repart de zéro avec la nouvelle
+    /// source (`nil` ⇒ `.noServer`). L'appelant enchaîne avec `load()`.
+    func replaceSource(_ newSource: PlexHomeSource?) {
+        generation += 1
+        source = newSource
+        hubs = []
+        phase = newSource == nil ? .noServer : .loading
     }
 
     /// Charge une première fois ; les appels suivants ne refont rien si déjà chargé.
@@ -55,21 +65,27 @@ final class PlexHomeViewModel: ObservableObject {
             phase = .noServer
             return
         }
+        generation += 1
+        let gen = generation
         if hubs.isEmpty { phase = .loading }
         do {
             // Ordre serveur conservé ; les hubs sans élément ne produisent pas de rangée fantôme.
             let result = try await source.homeHubs().filter { !$0.items.isEmpty }
+            guard gen == generation else { return }     // serveur changé entre-temps : résultat périmé
             hubs = result
             phase = result.isEmpty ? .empty : .loaded
         } catch is CancellationError {
             return
         } catch PlexError.tokenExpired {
+            guard gen == generation else { return }
             hubs = []
             phase = .tokenExpired
         } catch let error as PlexError {
+            guard gen == generation else { return }
             hubs = []
             phase = .error(error.frenchMessage)
         } catch {
+            guard gen == generation else { return }
             hubs = []
             phase = .error(String(localized: "Impossible de charger l'accueil Plex."))
         }
@@ -80,13 +96,18 @@ final class PlexHomeViewModel: ObservableObject {
 /// Tailles pilotées par la classe de taille (iPhone compact vs iPad / paysage regular).
 struct PlexHomeView: View {
     @StateObject private var vm: PlexHomeViewModel
+    /// Plex actif (serveur + provider réel), recalculé quand `plexActiveServerDidChange` est posté.
+    @ObservedObject private var plexAccess: PlexActiveAccessModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     private let container: AppContainer
 
-    /// `source` = `nil` tant que `AppContainer` n'expose pas de `PlexProvider` (Task 16).
+    /// Par défaut la source est celle du serveur Plex actif de `AppContainer` (`nil` ⇒ « aucun
+    /// serveur »). `source` ne sert qu'à injecter une doublure (previews / tests).
     init(container: AppContainer, source: PlexHomeSource? = nil) {
         self.container = container
-        _vm = StateObject(wrappedValue: PlexHomeViewModel(source: source))
+        _plexAccess = ObservedObject(wrappedValue: container.plexAccess)
+        _vm = StateObject(wrappedValue: PlexHomeViewModel(
+            source: source ?? container.plexAccess.access?.home))
     }
 
     private var regular: Bool { sizeClass == .regular }
@@ -102,6 +123,12 @@ struct PlexHomeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .task { await vm.load() }
+        // Serveur actif changé (bascule, retrait, ajout/reconnexion) : on garde la pile de navigation
+        // (l'écran « Serveurs » poussé reste ouvert) et on recharge l'accueil sur la nouvelle source.
+        .onChange(of: plexAccess.epoch) { _ in
+            vm.replaceSource(plexAccess.access?.home)
+            Task { await vm.load() }
+        }
     }
 
     private var topBar: some View {
@@ -111,7 +138,7 @@ struct PlexHomeView: View {
                 .foregroundStyle(Theme.brandGradient)
             Spacer()
             NavigationLink {
-                PlexServersView()
+                PlexServersView(store: container.plexStore)
             } label: {
                 Label("Bibliothèques", systemImage: "server.rack")
                     .font(.subheadline.weight(.semibold))
@@ -132,6 +159,7 @@ struct PlexHomeView: View {
         case .empty, .noServer, .tokenExpired, .error:
             PlexStateView(phase: vm.phase, context: .home,
                           onRetry: { Task { await vm.reload() } },
+                          store: container.plexStore, server: plexAccess.access?.server,
                           allowServersFallback: true)
         }
     }
@@ -157,14 +185,36 @@ struct PlexHomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(hub.items) { item in
-                        PlexItemCard(item: item, style: hub.style, regular: regular,
-                                     imageURL: vm.imageURL(for: cardPath(item, hub.style),
-                                                           width: cardWidth(hub.style) * 3,
-                                                           height: cardHeight(hub.style) * 3))
+                        card(item, hub: hub)
                     }
                 }
                 .padding(.horizontal, 12)
             }
+        }
+    }
+
+    /// Vignette cliquable : film → fiche film, série → fiche série (source = serveur actif).
+    /// Saisons/épisodes (« Continuer à regarder ») : vignette non navigable, comme en bibliothèque.
+    @ViewBuilder
+    private func card(_ item: PlexItem, hub: PlexHub) -> some View {
+        let view = PlexItemCard(item: item, style: hub.style, regular: regular,
+                                imageURL: vm.imageURL(for: cardPath(item, hub.style),
+                                                      width: cardWidth(hub.style) * 3,
+                                                      height: cardHeight(hub.style) * 3))
+        let access = plexAccess.access
+        switch item.type {
+        case .movie where access != nil:
+            NavigationLink {
+                PlexMovieDetailView(item: item, source: access?.provider,
+                                    store: container.plexStore, server: access?.server)
+            } label: { view }.buttonStyle(.plain)
+        case .show where access != nil:
+            NavigationLink {
+                PlexSeriesDetailView(item: item, source: access?.series,
+                                     store: container.plexStore, server: access?.server)
+            } label: { view }.buttonStyle(.plain)
+        default:
+            view
         }
     }
 

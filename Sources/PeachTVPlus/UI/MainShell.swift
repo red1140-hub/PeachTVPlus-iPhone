@@ -12,7 +12,7 @@ struct MainShell: View {
             HomeView(container: container)
                 .tabItem { Label("Accueil", systemImage: "house") }
 
-            SearchView(container: container)
+            PlexAwareSearchView(container: container)
                 .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
 
             FavoritesView(container: container)
@@ -25,5 +25,24 @@ struct MainShell: View {
                 .tabItem { Label("Réglages", systemImage: "gearshape") }
         }
         .tint(Theme.accent)
+        // Conteneur disponible pour les écrans Plex (boutons de téléchargement) sans accès statique.
+        .environment(\.appContainer, container)
+    }
+}
+
+/// Recherche + volet Plex : n'active la recherche Plex que si un serveur Plex est actif, et la
+/// reconstruit quand le serveur actif change (`epoch`) pour viser le bon provider/jeton.
+private struct PlexAwareSearchView: View {
+    let container: AppContainer
+    @ObservedObject private var plexAccess: PlexActiveAccessModel
+
+    init(container: AppContainer) {
+        self.container = container
+        _plexAccess = ObservedObject(wrappedValue: container.plexAccess)
+    }
+
+    var body: some View {
+        SearchView(container: container, plex: container.plexSearchAccess())
+            .id(plexAccess.epoch)
     }
 }

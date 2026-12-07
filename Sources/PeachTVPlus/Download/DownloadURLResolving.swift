@@ -79,11 +79,18 @@ enum PlexDownloadSource {
 struct PlexDownloadResolver: DownloadURLResolving {
     let serverLookup: (_ serverId: String) -> PlexServer?
     let tokenLookup: (_ serverId: String) -> String?
+    /// Consentement HTTP par hôte : `NSAllowsArbitraryLoads` étant actif, c'est la seule barrière avant
+    /// d'envoyer le jeton en clair. `AppContainer` le fournit toujours ; `nil` = pas de contrôle
+    /// (doublures de tests uniquement).
+    var consent: CleartextConsent? = nil
 
     func resolve(_ record: DownloadRecord) -> URL? {
         guard let sid = PlexDownloadSource.serverId(from: record.playlistId),
-              let server = serverLookup(sid) else { return nil }
-        return PlexDownloadSource.resolve(record: record, token: tokenLookup(sid), server: server)
+              let server = serverLookup(sid),
+              let url = PlexDownloadSource.resolve(record: record, token: tokenLookup(sid), server: server)
+        else { return nil }
+        if let consent, !consent.maySendCredentials(to: url) { return nil }   // consentement révoqué
+        return url
     }
 }
 

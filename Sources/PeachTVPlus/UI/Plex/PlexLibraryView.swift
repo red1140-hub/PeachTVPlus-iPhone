@@ -17,12 +17,11 @@ protocol PlexLibrarySource: Sendable {
 
 extension PlexProvider: PlexLibrarySource {}
 
-/// Fabrique la source d'un serveur donné (point de câblage temporaire jusqu'à `AppContainer`, Task 16).
+/// Fabrique la source d'un serveur donné (délègue au point unique de construction de
+/// `PlexActiveAccessFactory`, le même que celui d'`AppContainer`).
 enum PlexLibrarySourceFactory {
     static func make(server: PlexServer, token: String) -> PlexLibrarySource {
-        let builder = PlexURLBuilder(server: server, token: token)
-        let api = PlexAPI(builder: builder, token: token, clientId: PlexClientIdentifier.current)
-        return PlexProvider(api: api, builder: builder, token: token)
+        PlexActiveAccessFactory.makeProvider(server: server, token: token)
     }
 }
 

@@ -30,7 +30,7 @@ struct HomeView: View {
                 MoviesView(container: container).tag(1)
                 SeriesListView(container: container).tag(2)
                 LocalVideosView(container: container).tag(3)
-                // Source Plex non câblée tant que `AppContainer` n'expose pas de `PlexProvider` (Task 16).
+                // Source Plex = serveur actif de `AppContainer` (recalculée si le serveur change).
                 PlexHomeView(container: container).tag(4)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))

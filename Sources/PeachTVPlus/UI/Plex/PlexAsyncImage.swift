@@ -21,6 +21,9 @@ final class PlexImageMemoryCache: @unchecked Sendable {
 
     func image(for url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
 
+    /// Vide le cache (changement/retrait de serveur, « tout effacer » loi 25).
+    func removeAll() { cache.removeAllObjects() }
+
     func store(_ image: UIImage, for url: URL) {
         let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
         cache.setObject(image, forKey: url as NSURL, cost: cost)

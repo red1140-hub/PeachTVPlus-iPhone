@@ -120,6 +120,7 @@ final class PlexCredentialStore: @unchecked Sendable {
         }
         try? keychain.remove(account: accountTokenAccount)
         try? keychain.remove(account: stateAccount)
+        keychain.removeAll()    // filet : jetons orphelins si le blob serveurs était illisible
     }
 
     // MARK: - Interne (verrou déjà tenu)
