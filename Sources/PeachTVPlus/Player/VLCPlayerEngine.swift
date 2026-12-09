@@ -74,13 +74,57 @@ final class VLCPlayerEngine: NSObject, VideoEngine {
     // défaut du protocole (pistes vides) → le build ne dépend d'aucun symbole VLCKit incertain.
     // L'AVPlayer, lui, expose bien ses pistes (voir `AVPlayerEngine`). À rebrancher plus tard.
 
+    // MARK: - Format d'image (meilleur effort — À VALIDER EN RECETTE APPAREIL)
+    //
+    // On n'utilise QUE `scaleFactor` (float, 0 = ajuster à la vue) et `videoSize` : aucune propriété
+    // `char *` (`videoAspectRatio` / `videoCropGeometry`) dont la signature Swift n'est pas vérifiée.
+    //  - Ajusté : scaleFactor = 0 (VLC ajuste l'image entière à la vue).
+    //  - Zoom   : scaleFactor = échelle « couvrir » (max des rapports vue/vidéo, en pixels).
+    //  - Rempli : approximé par « couvrir » aussi (l'étirement exact exige `videoAspectRatio`,
+    //             à brancher une fois l'en-tête VLCKit 3.6 vérifié sur Mac).
+    // `videoSize` n'est connu qu'une fois la vidéo décodée → le mode est ré-appliqué aux
+    // changements d'état du lecteur. Une rotation d'écran n'est reprise qu'au prochain changement d'état.
+
+    private var resizeMode: PlayerResizeMode = .fit
+
+    func setResizeMode(_ mode: PlayerResizeMode) {
+        resizeMode = mode
+        applyResizeMode()
+    }
+
+    private func applyResizeMode() {
+        #if canImport(UIKit)
+        switch resizeMode {
+        case .fit:
+            player.scaleFactor = 0
+        case .zoom, .fill:
+            let video = player.videoSize
+            guard video.width > 0, video.height > 0,
+                  let view = drawableView, view.bounds.width > 0, view.bounds.height > 0 else {
+                return   // taille pas encore connue : réessai au prochain changement d'état
+            }
+            let screenScale = view.window?.screen.scale ?? view.traitCollection.displayScale
+            let px = max(screenScale, 1)
+            let cover = max(view.bounds.width * px / video.width,
+                            view.bounds.height * px / video.height)
+            player.scaleFactor = Float(cover)
+        }
+        #endif
+    }
+
     #if canImport(UIKit)
+    private weak var drawableView: UIView?
+
     func attach(to view: UIView) {
+        drawableView = view
         player.drawable = view
     }
     #endif
 
-    private func setState(_ new: PlaybackState) { state = new }
+    private func setState(_ new: PlaybackState) {
+        state = new
+        if new == .playing { applyResizeMode() }   // `videoSize` devient disponible
+    }
 }
 
 extension VLCPlayerEngine: VLCMediaPlayerDelegate {

@@ -148,11 +148,27 @@ final class AVPlayerEngine: VideoEngine {
         }
     }
 
+    // MARK: - Format d'image
+
+    /// Mode mémorisé : réappliqué à chaque `attach` (le coordinateur remonte la surface à chaque
+    /// bascule/retry).
+    private(set) var resizeMode: PlayerResizeMode = .fit
+
+    func setResizeMode(_ mode: PlayerResizeMode) {
+        resizeMode = mode
+        #if canImport(UIKit)
+        mountedLayer?.videoGravity = mode.avGravity
+        #endif
+    }
+
     #if canImport(UIKit)
+    private weak var mountedLayer: AVPlayerLayer?
+
     func attach(to view: UIView) {
         let layerView = AVPlayerLayerView()
         layerView.playerLayer.player = player
-        layerView.playerLayer.videoGravity = .resizeAspect
+        layerView.playerLayer.videoGravity = resizeMode.avGravity
+        mountedLayer = layerView.playerLayer
         layerView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(layerView)
         NSLayoutConstraint.activate([

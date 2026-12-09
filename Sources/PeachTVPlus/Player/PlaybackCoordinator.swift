@@ -105,6 +105,14 @@ final class PlaybackCoordinator: ObservableObject {
 
     func seek(to seconds: Double) { engine?.seek(to: seconds) }
 
+    /// Format d'image courant (Ajusté par défaut) : mémorisé ici, ré-appliqué à chaque nouveau moteur.
+    private var resizeMode: PlayerResizeMode = .fit
+
+    func setResizeMode(_ mode: PlayerResizeMode) {
+        resizeMode = mode
+        engine?.setResizeMode(mode)
+    }
+
     /// Recontrôle le consentement HTTP pendant la lecture (appelé par le ticker de `PlayerView`) :
     /// révoqué ⇒ moteur arrêté et erreur FR. Sans effet hors URL Plex `http` à jeton.
     func recheckConsent() {
@@ -156,6 +164,8 @@ final class PlaybackCoordinator: ObservableObject {
         #if canImport(UIKit)
         mountSurface(for: newEngine)
         #endif
+        // Après le montage de la surface : le format d'image choisi survit aux bascules/retry.
+        newEngine.setResizeMode(resizeMode)
 
         state = .preparing
         newEngine.prepare(url: url, profile: profile, isLive: isLive)

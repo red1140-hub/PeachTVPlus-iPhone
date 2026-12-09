@@ -63,6 +63,10 @@ protocol VideoEngine: AnyObject {
     /// moteur, l'ancienne surface est vidée puis le nouveau moteur s'y attache. Voir `PlaybackCoordinator`.
     func attach(to view: UIView)
     #endif
+
+    /// Format d'image (Ajusté / Zoom / Rempli). Mémorisé par le coordinateur et ré-appliqué après
+    /// chaque (re)création de moteur. Défaut : no-op.
+    func setResizeMode(_ mode: PlayerResizeMode)
 }
 
 /// Défauts : un moteur qui ne gère pas les pistes (ex. repli VLC-absent) n'a rien à implémenter.
@@ -73,4 +77,5 @@ extension VideoEngine {
     var currentSubtitleTrackId: Int? { nil }
     func selectAudioTrack(_ id: Int) {}
     func selectSubtitleTrack(_ id: Int?) {}
+    func setResizeMode(_ mode: PlayerResizeMode) {}
 }

@@ -54,6 +54,7 @@ struct PlayerView: View {
     @StateObject private var volume = SystemVolumeController()
     @ObservedObject private var cast = CastManager.shared
     @State private var wasCasting = false
+    @State private var resizeMode: PlayerResizeMode = .fit
 
     @State private var controlsVisible = true
     @State private var hideWorkItem: DispatchWorkItem?
@@ -92,7 +93,7 @@ struct PlayerView: View {
                 gestureLayer(size: geo.size)
 
                 if controlsVisible {
-                    controlsOverlay
+                    controlsOverlay(isLandscape: geo.size.width > geo.size.height)
                         .transition(.opacity)
                 }
 
@@ -178,9 +179,9 @@ struct PlayerView: View {
 
     // MARK: - Overlay de contrôles
 
-    private var controlsOverlay: some View {
+    private func controlsOverlay(isLandscape: Bool) -> some View {
         VStack(spacing: 0) {
-            topBar
+            topBar(isLandscape: isLandscape)
             Spacer()
             centerControls
             Spacer()
@@ -194,7 +195,7 @@ struct PlayerView: View {
         )
     }
 
-    private var topBar: some View {
+    private func topBar(isLandscape: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Button(action: onClose) {
                 Image(systemName: "chevron.down")
@@ -229,6 +230,8 @@ struct PlayerView: View {
 
             if let episodeControls, !request.isLive { episodeButtons(episodeControls) }
             if !request.isLive { trackMenu }
+            // Format d'image : VOD toujours ; Direct seulement en paysage (comme Android).
+            if !request.isLive || isLandscape { resizeButton }
             airPlayButton
             if cast.isAvailable { castButton }
             helpButton
@@ -321,6 +324,21 @@ struct PlayerView: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("Aide : gestes")
+    }
+
+    /// Bouton **format d'image** : cycle Ajusté → Zoom → Rempli (l'icône reflète le mode courant).
+    private var resizeButton: some View {
+        Button {
+            resizeMode = resizeMode.next
+            coordinator.setResizeMode(resizeMode)
+            scheduleAutoHide()
+        } label: {
+            Image(systemName: resizeMode.systemImage)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Format d'image : \(resizeMode.label)")
     }
 
     /// Bouton **AirPlay** natif (routes système : Apple TV, enceintes…). Visible en Direct comme en
