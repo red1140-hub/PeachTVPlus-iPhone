@@ -16,6 +16,7 @@ nous n'avons d'ailleurs aucun serveur. **Aucun suivi publicitaire, aucune analys
 | Donnée | Usage | Où elle est stockée | Transmise à un tiers ? |
 |---|---|---|---|
 | Identifiants Xtream (serveur, utilisateur, mot de passe) | se connecter à **votre** serveur | **Trousseau (Keychain)** chiffré de l'appareil | Non — uniquement vers **votre** serveur, et en HTTPS sauf si vous autorisez le HTTP |
+| Lien de playlist M3U (peut contenir un jeton ou des identifiants) | charger **vos** chaînes Direct | **Trousseau (Keychain)** chiffré de l'appareil, jamais en clair ailleurs | Non — uniquement vers **votre** fournisseur, en HTTPS sauf si vous autorisez le HTTP |
 | Cache catalogue (chaînes, films, séries, EPG) | navigation/recherche hors-ligne | base locale chiffrable, **exclue de la sauvegarde iCloud** | Non |
 | Favoris, positions de lecture, chaînes masquées | confort d'usage | base locale | Non |
 | Fichiers téléchargés | lecture hors-ligne | stockage local de l'app | Non |

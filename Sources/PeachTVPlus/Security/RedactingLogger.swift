@@ -33,6 +33,21 @@ enum RedactingLogger {
         return out
     }
 
+    /// Filet **M3U** : masque TOUTE URL `http(s)://…` (lien de playlist, flux, logo, `url-tvg`) en
+    /// `***` — une URL M3U arbitraire (`…/get.php?token=XYZ`, `…/playlist/AbCdEf.m3u`) n'est pas
+    /// couverte par les motifs de `redact` (username/password/jeton Plex/segments Xtream).
+    /// Séparée de `redact` pour ne pas masquer les hôtes dans les autres journaux.
+    static func redactURLs(_ input: String) -> String {
+        replace(in: redact(input), pattern: "(?i)\\b[a-z][a-z0-9+.-]*://\\S+", template: "***")
+    }
+
+    /// Erreur du chemin **M3U** : passe TOUJOURS par `redactURLs`. Ne jamais y passer un lien M3U
+    /// à dessein (journaliser un type d'erreur / un code HTTP / un nombre d'entrées).
+    static func m3uError(_ message: @autoclosure () -> String) {
+        let text = redactURLs(message())
+        logger.error("\(text, privacy: .public)")
+    }
+
     static func debug(_ message: @autoclosure () -> String) {
         #if DEBUG
         // Évaluer l'autoclosure non-échappante AVANT l'interpolation os.Logger (qui est

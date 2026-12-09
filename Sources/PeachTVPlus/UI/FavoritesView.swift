@@ -25,11 +25,9 @@ final class FavoritesViewModel: ObservableObject {
         reload()
     }
 
-    func liveRequest(_ record: FavoriteRecord) -> PlaybackRequest? {
-        container.activeFactory.map {
-            PlaybackRequest(url: $0.liveStreamURL(id: record.itemId),
-                            title: record.name ?? record.itemId, isLive: true)
-        }
+    /// Résolution async via le point d'entrée unique (Xtream ou table d'URLs M3U).
+    func liveRequest(_ record: FavoriteRecord) async -> PlaybackRequest? {
+        await container.liveRequest(id: record.itemId, name: record.name ?? record.itemId)
     }
 
     func movieRequest(_ record: FavoriteRecord) -> PlaybackRequest? {
@@ -45,6 +43,7 @@ final class FavoritesViewModel: ObservableObject {
 struct FavoritesView: View {
     @StateObject private var vm: FavoritesViewModel
     @State private var presentation: PlayerPresentation?
+    @State private var playbackError = false
     private let container: AppContainer
 
     init(container: AppContainer) {
@@ -65,6 +64,11 @@ struct FavoritesView: View {
             }
             .navigationTitle("Favoris")
             .onAppear { vm.reload() }
+            .alert("Lecture impossible", isPresented: $playbackError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Cette chaîne n'est plus dans la playlist ou la playlist est injoignable.")
+            }
             .fullScreenCover(item: $presentation) { p in
                 PlayerView(request: p.request, onClose: { presentation = nil })
             }
@@ -83,7 +87,13 @@ struct FavoritesView: View {
                 Section("Direct") {
                     ForEach(vm.liveFavorites, id: \.itemId) { fav in
                         Button(fav.name ?? fav.itemId) {
-                            if let r = vm.liveRequest(fav) { presentation = PlayerPresentation(request: r) }
+                            Task {
+                                if let r = await vm.liveRequest(fav) {
+                                    presentation = PlayerPresentation(request: r)
+                                } else {
+                                    playbackError = true
+                                }
+                            }
                         }
                         .swipeActions {
                             Button("Retirer", role: .destructive) {

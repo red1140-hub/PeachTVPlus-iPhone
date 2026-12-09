@@ -24,12 +24,17 @@ jobs:
           fi
       - name: Interdire les URLs/secrets bruts vers un logger
         run: |
-          if grep -RInE 'print\(.*(username=|password=|/live/|/movie/|/series/|/timeshift/|player_api\.php)' Sources/ ; then
+          if grep -RInE 'print\(.*(username=|password=|/live/|/movie/|/series/|/timeshift/|player_api\.php|m3u|M3u)' Sources/ ; then
             echo "::error::URL/secret potentiellement logué sans redaction."; exit 1
+          fi
+      - name: Interdire un lien/flux M3U vers un logger ou un message (hors RedactingLogger)
+        run: |
+          if grep -RInE '(RedactingLogger\.(error|debug)|NSLog|os_log|dump|\blogger\.[a-z]+)\(.*(m3uURL|m3uLink|activeLink|entry\.url|streamURL)' Sources/ ; then
+            echo "::error::Lien/flux M3U potentiellement logué (utiliser un message énuméré sans URL)."; exit 1
           fi
       - name: Interdire le stockage d'identifiants en clair
         run: |
-          if grep -RInE 'UserDefaults.*(password|username|credential)' Sources/ ; then
+          if grep -RInE 'UserDefaults.*(password|username|credential|m3u|M3u)' Sources/ ; then
             echo "::error::Identifiants potentiellement stockés dans UserDefaults (utiliser le Keychain)."; exit 1
           fi
     # Le build + tests macOS (XcodeGen + xcodebuild) = codemagic.yaml.

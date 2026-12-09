@@ -10,7 +10,10 @@ final class CredentialsVault: @unchecked Sendable {
 
     func set(_ playlists: [Playlist]) {
         lock.lock(); defer { lock.unlock() }
-        map = Dictionary(playlists.map { ($0.id, $0.credentials) }, uniquingKeysWith: { a, _ in a })
+        // Les listes M3U sont EXCLUES : leur `credentials` n'est qu'un gabarit d'affichage et le
+        // téléchargement n'a rien à réinjecter pour elles (Direct non téléchargeable).
+        map = Dictionary(playlists.filter { $0.kind == .xtream }.map { ($0.id, $0.credentials) },
+                         uniquingKeysWith: { a, _ in a })
     }
 
     func credentials(for playlistId: String) -> XtreamCredentials? {
@@ -36,6 +39,8 @@ final class AppContainer: ObservableObject {
     let consent: CleartextConsent
     let downloadManager: DownloadManager
     let catalogSync: CatalogSyncService
+    /// Source M3U (lien) : téléchargement + table d'URLs de flux en mémoire.
+    let m3u: M3uSource
 
     /// Source de contenu **locale** (onglet « Appareil ») : signets des fichiers/dossiers
     /// choisis par l'utilisateur. Légère, sans base ni réseau.
@@ -54,8 +59,15 @@ final class AppContainer: ObservableObject {
         self.downloadStore = downloads
         self.consent = consent
         self.plexStore = plexStore
-        self.repository = XtreamRepository(catalog: catalog)
-        self.catalogSync = CatalogSyncService(repository: repository, catalog: catalog)
+        let m3uTable = M3uStreamTable()
+        let repo = XtreamRepository(catalog: catalog,
+                                    m3uClient: M3uClient(consent: consent),
+                                    m3uTable: m3uTable)
+        let m3uSource = M3uSource(client: M3uClient(consent: consent), table: m3uTable,
+                                  activeLink: { [weak repo] in repo?.activeM3uLink })
+        self.repository = repo
+        self.m3u = m3uSource
+        self.catalogSync = CatalogSyncService(repository: repo, catalog: catalog, m3u: m3uSource)
         self.plexAccess = PlexActiveAccessModel(resolve: {
             PlexActiveAccessFactory.make(store: plexStore, consent: consent)
         })
@@ -95,9 +107,38 @@ final class AppContainer: ObservableObject {
         return AppContainer(catalog: stores.catalog, downloads: stores.downloads)
     }
 
-    /// Fabrique d'URLs de flux pour la liste active (identifiants réels).
+    /// Fabrique d'URLs de flux pour la liste active (identifiants réels). **`nil` si la liste
+    /// active est M3U** (pas d'identifiants Xtream) : les sites Xtream-seulement (films, séries,
+    /// rattrapage, EPG) deviennent des no-op au lieu d'appeler un hôte M3U.
     var activeFactory: XtreamURLFactory? {
         repository.activeCredentials.map(XtreamURLFactory.init)
+    }
+
+    /// `true` si la liste active est un lien M3U (Direct seulement).
+    var isM3uActive: Bool { repository.isM3uActive }
+
+    /// **Point d'entrée unique** de résolution d'une chaîne Direct en requête de lecture :
+    /// Xtream → `PlaybackURLBuilder` (comportement historique) ; M3U → table d'URLs en mémoire
+    /// (rechargée paresseusement après un relancement). `nil` ⇒ chaîne introuvable / playlist
+    /// injoignable (l'UI affiche un message FR).
+    func liveRequest(id: String, name: String) async -> PlaybackRequest? {
+        if isM3uActive {
+            do {
+                let url = try await m3u.streamURL(for: id)
+                return PlaybackRequest(url: url, title: name, isLive: true)
+            } catch {
+                // `error` = M3uError (cas énuméré, sans URL) ou annulation : jamais d'URL ici.
+                RedactingLogger.m3uError("M3U : résolution du flux échouée (\(error))")
+                return nil
+            }
+        }
+        return activeFactory.map {
+            PlaybackRequest(url: $0.liveStreamURL(id: id), title: name, isLive: true)
+        }
+    }
+
+    func liveRequest(for channel: LiveChannel) async -> PlaybackRequest? {
+        await liveRequest(id: channel.id, name: channel.name)
     }
 
     /// Au lancement : se rattacher aux téléchargements background survivants.
@@ -134,11 +175,17 @@ final class AppContainer: ObservableObject {
         // Dernière liste ⇒ tout effacer (loi 25) : on retire aussi les téléchargements Plex (fichiers
         // compris) par le même chemin `manager.remove`.
         let isLastPlaylist = repository.playlists.allSatisfy { $0.id == id }
+        // Liste M3U en http:// : on retient son hôte pour révoquer le consentement s'il devient orphelin.
+        let removedM3u = repository.playlists.first { $0.id == id && $0.kind == .m3u && !$0.credentials.isSecure }
         var keys = records.filter { $0.playlistId == id }.map(\.contentKey)
         if isLastPlaylist { keys += PlexDataPurge.plexDownloadKeys(in: records) }
         removeDownloads(keys: keys, records: records)
 
         repository.removePlaylist(id)
+        if let host = removedM3u?.credentials.host,
+           !repository.playlists.contains(where: { $0.credentials.host?.lowercased() == host.lowercased() }) {
+            consent.revoke(host: host)      // l'hôte n'est plus utilisé par aucune liste
+        }
         // Dernière liste retirée : filet de sécurité (loi 25) si des lignes subsistaient.
         if repository.playlists.isEmpty {
             try? downloadStore.clearAll()

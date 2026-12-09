@@ -18,9 +18,13 @@ final class CatalogSyncService: ObservableObject {
     /// dernière a réussi. L'UI s'en sert pour montrer la **vraie cause** au lieu d'un vide muet.
     @Published private(set) var lastError: String?
 
-    init(repository: XtreamRepository, catalog: CatalogStore) {
+    /// Source M3U (lien) : `nil` dans les tests/contextes sans M3U.
+    private let m3u: M3uSource?
+
+    init(repository: XtreamRepository, catalog: CatalogStore, m3u: M3uSource? = nil) {
         self.repository = repository
         self.catalog = catalog
+        self.m3u = m3u
     }
 
     /// Recharge le cache depuis le serveur actif. Sans effet si déjà en cours ou non connecté.
@@ -30,6 +34,13 @@ final class CatalogSyncService: ObservableObject {
         defer { isSyncing = false }
 
         let epoch = repository.playlistEpoch
+
+        // Liste M3U active : AUCUN appel Xtream (`player_api`) — sinon l'origine du M3U recevrait
+        // 6 requêtes Xtream. Branche dédiée, Direct seulement (pas de films/séries/EPG).
+        if repository.isM3uActive {
+            await syncM3u(epoch: epoch)
+            return
+        }
 
         do {
             // Appels séquentiels (repository est @MainActor ; on reste sur le main actor).
@@ -56,6 +67,30 @@ final class CatalogSyncService: ObservableObject {
         } catch {
             lastError = Self.describe(error)
             RedactingLogger.error("Synchronisation du catalogue échouée — \(error)")
+        }
+    }
+
+    /// Synchro d'une liste M3U : télécharge (force : pull-to-refresh / 1er chargement), puis
+    /// **remplace** le Direct du cache. N'écrit que si la liste active n'a pas changé.
+    private func syncM3u(epoch: Int) async {
+        guard let m3u else {
+            lastError = String(localized: "Source M3U indisponible.")
+            return
+        }
+        do {
+            guard let result = try await m3u.refresh(force: true) else { lastError = nil; return }
+            guard epoch == repository.playlistEpoch else { return }
+            try catalog.replaceLive(categories: result.categories, channels: result.channels)
+            lastSyncedAt = Date()
+            lastError = nil
+        } catch let error as M3uError {
+            lastError = error.frenchMessage
+            RedactingLogger.m3uError("Synchronisation M3U échouée (\(error))")    // cas énuméré, sans URL
+        } catch is CancellationError {
+            return          // source changée / tâche annulée : rien à afficher
+        } catch {
+            lastError = String(localized: "Échec d'enregistrement du catalogue en local.")
+            RedactingLogger.m3uError("Synchronisation M3U : écriture du cache échouée")   // jamais l'erreur brute
         }
     }
 

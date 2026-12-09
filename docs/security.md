@@ -769,5 +769,24 @@ func eraseAllLocalData() throws {
 | Images | Coil | **Nuke** (bornes + cache négatif) |
 | Effacement loi 25 | purge Room + Tink | purge **GRDB + Keychain + UserDefaults + fichiers DL** |
 
+## 9. Source « M3U (lien) » (Android v1.23) — décisions de sécurité
+
+Fiche : [`superpowers/specs/2026-12-09-m3u-source-portage.md`](superpowers/specs/2026-12-09-m3u-source-portage.md) §3.
+- **Le lien est un secret** (jeton possible) : stocké **uniquement** dans le blob Keychain
+  `xtream_playlists_v2` (champ optionnel `m3uUrl`, `ThisDeviceOnly`, non iCloud). Jamais en
+  `UserDefaults`, fichier, GRDB, `FavoriteRecord`, `@AppStorage`. L'UI n'affiche que **origine + hôte**.
+- **URLs de flux** : table `channelId → URL` **en mémoire seulement** (`M3uStreamTable`), vidée à la
+  bascule/retrait de liste. Le cache GRDB ne contient que noms/logos/catégories.
+- **Réseau** (`M3uClient`) : session éphémère dédiée (sans cache/cookies/log), 64 Mio / 90 s,
+  aucun `didReceive challenge` (pas de TrustAll), allowlist `http/https`, redirection **https→http
+  refusée**, http→http seulement avec consentement (`M3uRedirectPolicy`), consentement HTTP revérifié
+  **dans le client** (ATS étant ouvert). Erreurs = `M3uError` **sans valeur associée contenant une URL**.
+- **Journaux** : `RedactingLogger.redactURLs` / `m3uError` masquent toute URL `scheme://…` ; on ne
+  journalise que le cas d'erreur / code HTTP / compte d'entrées. Règles CI 2 et 3 étendues à `m3u`.
+- **Garde** : liste M3U active ⇒ `activeCredentials == nil` ⇒ aucun appel `player_api` (test dédié).
+- **Politique assumée (parité Android)** : le consentement HTTP du lien couvre les flux qu'il liste.
+  **Risques acceptés / à auditer** : hash `channelId` tronqué non salé d'une URL à jeton (GRDB) ;
+  SSRF LAN via flux/logos d'une playlist hostile (parité Android).
+
 *Document maintenu par le spécialiste sécurité iOS. Toute décision de sécurité PeachTV+ iOS
 est consignée ici et reflétée dans la checklist M2 / revue avant release.*

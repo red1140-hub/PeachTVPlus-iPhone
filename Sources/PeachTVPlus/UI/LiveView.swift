@@ -41,6 +41,12 @@ final class LiveViewModel: ObservableObject {
         }
         reloadChannels()
         if !cats.isEmpty { hasLoaded = true }   // on réessaie au prochain affichage si échec
+        // Liste M3U : le cache GRDB affiche le Direct tout de suite, mais la table d'URLs de flux
+        // (mémoire seule) est vide après un relancement → on la remplit en tâche de fond. Les
+        // sites de lecture la rechargent aussi à la demande (`AppContainer.liveRequest`).
+        if !cats.isEmpty, container.isM3uActive, container.m3u.isTableEmpty {
+            Task { await container.catalogSync.sync() ; syncError = container.catalogSync.lastError }
+        }
     }
 
     func refresh() async {
@@ -88,7 +94,10 @@ final class LiveViewModel: ObservableObject {
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         } else {
             let cid = (selectedCategoryId == Self.allId) ? nil : selectedCategoryId
-            source = (try? container.catalogStore.liveChannels(categoryId: cid, limit: 1000)) ?? []
+            // Xtream : 1000 par catégorie. M3U : playlists jusqu'à 60 000 chaînes → plafond relevé
+            // (tri par nom conservé ; à valider en recette sur une très grande playlist).
+            let limit = container.isM3uActive ? 10_000 : 1000
+            source = (try? container.catalogStore.liveChannels(categoryId: cid, limit: limit)) ?? []
         }
         channels = source.filter { !hiddenIds.contains($0.id) }   // on masque les chaînes cachées
     }
@@ -421,9 +430,14 @@ struct LiveView: View {
                 Button("Réessayer") { Task { await vm.refresh() } }
             }
         } else {
-            ContentUnavailableView("Aucune chaîne",
-                                   systemImage: "tv",
-                                   description: Text("Tirez pour rafraîchir le catalogue."))
+            ContentUnavailableView {
+                Label("Aucune chaîne", systemImage: "tv")
+            } description: {
+                Text(container.isM3uActive ? "Cette playlist M3U ne contient aucune chaîne pour le moment."
+                                           : "Tirez pour rafraîchir le catalogue.")
+            } actions: {
+                Button("Réessayer") { Task { await vm.refresh() } }
+            }
         }
     }
 }
@@ -441,7 +455,8 @@ struct ChannelLogo: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.12))
-            if let u = url.flatMap({ URL(string: $0) }) {
+            // Allowlist de schéma (http/https) : le logo vient d'un serveur/playlist (donnée hostile).
+            if let u = url.flatMap({ URL(string: $0) }), URLGuard.isPlayable(u) {
                 AsyncImage(url: u) { image in
                     image.resizable().scaledToFit().padding(4)
                 } placeholder: {

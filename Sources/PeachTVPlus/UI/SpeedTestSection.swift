@@ -71,7 +71,7 @@ final class SpeedTestViewModel: ObservableObject {
         guard state != .running else { return }
         state = .running
 
-        guard let factory = container.activeFactory else {
+        guard container.repository.isLoggedIn else {
             state = .error(String(localized: "Connecte une liste de lecture d'abord"))
             return
         }
@@ -83,7 +83,8 @@ final class SpeedTestViewModel: ObservableObject {
 
         // Une chaîne morte ne doit pas fausser le test : on essaie jusqu'à 3 chaînes.
         for channel in channels {
-            let url = factory.liveStreamURL(id: channel.id)
+            // Même résolveur que la lecture (Xtream ou table d'URLs M3U).
+            guard let url = await container.liveRequest(for: channel)?.url else { continue }
             do {
                 let mbps = try await SpeedTestMeter.measure(url: url)
                 state = .result(mbps)

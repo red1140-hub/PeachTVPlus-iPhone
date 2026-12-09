@@ -34,8 +34,10 @@ struct SettingsView: View {
                 LoginView(session: session, onDone: { showAddList = false })
             }
             .sheet(item: $editing) { playlist in
-                EditPlaylistView(session: session, playlist: playlist,
-                                 onDone: { editing = nil })
+                if playlist.kind == .xtream {
+                    EditPlaylistView(session: session, playlist: playlist,
+                                     onDone: { editing = nil })
+                }
             }
         }
     }
@@ -49,7 +51,9 @@ struct SettingsView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(playlist.displayName).foregroundStyle(.primary)
-                            Text(playlist.credentials.username)
+                            // M3U : nom = hôte (jamais le lien) ; sous-titre = type de source.
+                            Text(playlist.kind == .m3u ? String(localized: "M3U (lien)")
+                                                       : playlist.credentials.username)
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -62,7 +66,10 @@ struct SettingsView: View {
                     Button("Retirer", role: .destructive) { session.remove(playlist.id) }
                 }
                 .swipeActions(edge: .leading) {
-                    Button("Modifier") { editing = playlist }.tint(.blue)
+                    // Pas d'édition pour un lien M3U (garde aussi dans `SessionViewModel`).
+                    if playlist.kind == .xtream {
+                        Button("Modifier") { editing = playlist }.tint(.blue)
+                    }
                 }
             }
             Button {
@@ -92,7 +99,7 @@ struct SettingsView: View {
             } header: {
                 Text("Sécurité")
             } footer: {
-                Text("HTTPS est recommandé. Le HTTP envoie vos identifiants en clair : à n'autoriser que pour un serveur de confiance.")
+                Text("HTTPS est recommandé. Le HTTP envoie vos identifiants ou votre jeton en clair : à n'autoriser que pour un serveur de confiance.")
             }
         }
     }

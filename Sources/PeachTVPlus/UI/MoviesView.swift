@@ -24,7 +24,7 @@ final class MoviesViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         var cats = (try? container.catalogStore.categories(type: .vod)) ?? []
-        if cats.isEmpty {
+        if cats.isEmpty, !container.isM3uActive {
             await container.catalogSync.sync()
             syncError = container.catalogSync.lastError
             cats = (try? container.catalogStore.categories(type: .vod)) ?? []
@@ -35,6 +35,7 @@ final class MoviesViewModel: ObservableObject {
     }
 
     func refresh() async {
+        guard !container.isM3uActive else { return }   // M3U : aucune synchro depuis Films/Séries
         isLoading = true
         defer { isLoading = false }
         await container.catalogSync.sync()
@@ -130,7 +131,12 @@ struct MoviesView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if vm.isLoading && vm.movies.isEmpty {
+        if container.isM3uActive {
+            // Liste M3U : Direct seulement, aucune requête réseau d'ici (état vide explicite).
+            ContentUnavailableView("Direct seulement",
+                                   systemImage: "film",
+                                   description: Text("Cette liste M3U ne contient que des chaînes Direct."))
+        } else if vm.isLoading && vm.movies.isEmpty {
             ProgressView("Chargement du catalogue…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if vm.movies.isEmpty {

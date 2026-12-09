@@ -24,6 +24,19 @@ struct CatalogStore {
         }
     }
 
+    /// Remplace **complètement** le Direct (catégories `live` + chaînes) en UNE transaction —
+    /// source M3U (le fichier est la vérité ; une chaîne disparue du M3U ne doit pas survivre).
+    /// **Ne touche pas** aux favoris, chaînes masquées, films, séries ni positions. Additif :
+    /// aucune migration de schéma. (Les triggers FTS5 suivent les suppressions/insertions.)
+    func replaceLive(categories: [Category], channels: [LiveChannel]) throws {
+        try writer.write { db in
+            _ = try CategoryRecord.filter(Column("contentType") == ContentType.live.rawValue).deleteAll(db)
+            _ = try LiveChannelRecord.deleteAll(db)
+            for c in categories { try CategoryRecord(c).insert(db, onConflict: .replace) }
+            for c in channels { try LiveChannelRecord(c).insert(db, onConflict: .replace) }
+        }
+    }
+
     func saveMovies(_ movies: [Movie]) throws {
         try writer.write { db in
             for m in movies { try MovieRecord(m).insert(db, onConflict: .replace) }

@@ -14,6 +14,10 @@ struct LivePlayerView: View {
     @State private var catchup: PlaybackRequest?   // non nil = lecture rattrapage en cours
     @State private var dayEpg: [EpgProgramme] = [] // grille du jour de la chaîne courante (portrait)
     @State private var loadingEpg = false          // distingue « en chargement » de « aucune programmation »
+    /// Requête de lecture résolue (async : table d'URLs M3U / fabrique Xtream) pour `resolvedId`.
+    @State private var resolved: PlaybackRequest?
+    @State private var resolvedId: String?
+    @State private var resolveFailed = false
 
     init(channels: [LiveChannel], startIndex: Int, container: AppContainer, onClose: @escaping () -> Void) {
         self.channels = channels
@@ -30,14 +34,15 @@ struct LivePlayerView: View {
         GeometryReader { geo in
             // Portrait = vidéo en haut + grille horaire de la chaîne en dessous ; paysage = plein écran.
             let portrait = geo.size.height >= geo.size.width
-            let guideAction: (() -> Void)? = portrait ? nil : { showGuide = true }
+            // Pas de guide horaire pour une liste M3U (EPG hors lot) : on n'affiche pas le bouton.
+            let guideAction: (() -> Void)? = (portrait || container.isM3uActive) ? nil : { showGuide = true }
             ZStack {
                 Color.black.ignoresSafeArea()
                 if let catchup {
                     // Rattrapage : lecteur VOD-like (scrub), fermeture = retour au direct.
                     PlayerView(request: catchup, onClose: { self.catchup = nil })
                         .id(catchup.url)
-                } else if let current, let request = liveRequest(current) {
+                } else if let current, let request = resolved, resolvedId == current.id {
                     VStack(spacing: 0) {
                         // MÊME instance de PlayerView dans les deux orientations (frame / safe-area
                         // conditionnels, pas de if/else structurel) → pas de relance à la rotation.
@@ -59,10 +64,21 @@ struct LivePlayerView: View {
                             channelSchedule(current)
                         }
                     }
+                } else if current != nil, !resolveFailed {
+                    ProgressView().tint(.white)         // résolution de l'URL du flux en cours
                 } else {
-                    Button("Fermer", action: onClose).tint(.white)
+                    VStack(spacing: 12) {
+                        if resolveFailed {
+                            Text("Impossible de lire cette chaîne. Elle n'est peut-être plus dans la playlist.")
+                                .font(.callout).foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                        }
+                        Button("Fermer", action: onClose).tint(.white)
+                    }
+                    .padding()
                 }
             }
+            .task(id: current?.id) { await resolveCurrent() }
             .sheet(isPresented: $showGuide) {
                 if let current {
                     EpgGuideView(channel: current, container: container) { req in
@@ -99,8 +115,16 @@ struct LivePlayerView: View {
         }
     }
 
-    private func liveRequest(_ c: LiveChannel) -> PlaybackRequest? {
-        container.activeFactory.map { PlaybackURLBuilder.live(c, factory: $0) }
+    /// Résout l'URL du flux de la chaîne courante via le point d'entrée unique du conteneur
+    /// (Xtream : fabrique d'URLs ; M3U : table en mémoire, rechargée au besoin).
+    private func resolveCurrent() async {
+        guard let channel = current else { return }
+        resolveFailed = false
+        let request = await container.liveRequest(for: channel)
+        guard current?.id == channel.id else { return }      // le glissé a déjà changé de chaîne
+        resolved = request
+        resolvedId = request == nil ? nil : channel.id
+        resolveFailed = (request == nil)
     }
 
     private func changeChannel(_ step: Int) {

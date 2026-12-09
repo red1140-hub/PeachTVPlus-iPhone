@@ -9,18 +9,38 @@ private struct PersistedPlaylists: Codable, Equatable {
 
     init(_ state: PlaylistState) {
         activeId = state.activeId
-        items = state.items.map {
-            PersistedPlaylist(serverUrl: $0.credentials.serverUrl,
-                              username: $0.credentials.username,
-                              password: $0.credentials.password)
+        items = state.items.map { playlist in
+            switch playlist.kind {
+            case .xtream:
+                // Forme historique : aucune clé nouvelle écrite (blob identique à l'ancien).
+                return PersistedPlaylist(serverUrl: playlist.credentials.serverUrl,
+                                         username: playlist.credentials.username,
+                                         password: playlist.credentials.password)
+            case .m3u:
+                // `serverUrl`/`username` = gabarit d'affichage (origine, hôte) ; le lien SECRET
+                // n'existe que dans `m3uUrl` (même blob chiffré, aucun autre emplacement).
+                return PersistedPlaylist(serverUrl: playlist.credentials.serverUrl,
+                                         username: playlist.credentials.username,
+                                         password: "",
+                                         type: PlaylistKind.m3u.rawValue,
+                                         m3uUrl: playlist.m3uURL,
+                                         id: playlist.id)
+            }
         }
     }
 
     func toState() -> PlaylistState {
-        let playlists = items.map {
-            Playlist(credentials: XtreamCredentials(serverUrl: $0.serverUrl,
-                                                    username: $0.username,
-                                                    password: $0.password))
+        let playlists: [Playlist] = items.compactMap { item in
+            // `type` absent (ancien blob) ⇒ Xtream.
+            if item.type == PlaylistKind.m3u.rawValue {
+                // M3U sans lien ou sans id ⇒ entrée IGNORÉE (jamais de crash ni d'effacement).
+                guard let link = item.m3uUrl, !link.isEmpty,
+                      let id = item.id, !id.isEmpty else { return nil }
+                return Playlist(m3uLink: link, id: id)
+            }
+            return Playlist(credentials: XtreamCredentials(serverUrl: item.serverUrl,
+                                                           username: item.username,
+                                                           password: item.password))
         }
         // `activeId` ne reste valide que s'il désigne encore une liste présente.
         let active = playlists.contains { $0.id == activeId } ? activeId : playlists.first?.id
@@ -28,10 +48,16 @@ private struct PersistedPlaylists: Codable, Equatable {
     }
 }
 
+/// Champs `type` / `m3uUrl` / `id` **optionnels** : un blob écrit avant la source M3U (sans ces
+/// clés) se décode tel quel (synthèse `decodeIfPresent`) — sinon il serait vu « corrompu » et
+/// **effacé** (perte de toutes les listes Xtream). Ne JAMAIS rendre ces champs obligatoires.
 private struct PersistedPlaylist: Codable, Equatable {
     let serverUrl: String
     let username: String
     let password: String
+    var type: String? = nil        // absent ⇒ "xtream"
+    var m3uUrl: String? = nil      // SECRET (lien M3U)
+    var id: String? = nil          // id aléatoire des listes M3U
 }
 
 /// Persistance **chiffrée** des listes (Keychain pur, option A de `docs/security.md §2.1`).

@@ -643,7 +643,7 @@ struct PlayerView: View {
             Spacer()
             HStack(alignment: .bottom) {
                 HStack(spacing: 10) {
-                    if let u = channelLogoURL.flatMap({ URL(string: $0) }) {
+                    if let u = channelLogoURL.flatMap({ URL(string: $0) }), URLGuard.isPlayable(u) {
                         AsyncImage(url: u) { img in img.resizable().scaledToFit() } placeholder: { Color.clear }
                             .frame(width: 40, height: 40)
                     }

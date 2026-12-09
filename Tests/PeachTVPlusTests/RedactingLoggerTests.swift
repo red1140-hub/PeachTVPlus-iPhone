@@ -46,4 +46,20 @@ final class RedactingLoggerTests: XCTestCase {
         let clean = "http://s.com/player_api.php?action=get_vod_categories"
         XCTAssertEqual(RedactingLogger.redact(clean), clean)
     }
+
+    // MARK: Filet M3U (URL arbitraire non couverte par `redact`)
+
+    func testRedactDoesNotCoverArbitraryM3uUrlButRedactUrlsDoes() {
+        let line = "échec https://ex.com/get.php?token=SECRET123 puis http://cdn.com/playlist/AbCdEf.m3u"
+        let out = RedactingLogger.redactURLs(line)
+        XCTAssertFalse(out.contains("SECRET123"))
+        XCTAssertFalse(out.contains("AbCdEf"))
+        XCTAssertFalse(out.contains("ex.com"))
+        XCTAssertTrue(out.contains("échec ***"))
+    }
+
+    func testRedactUrlsStillAppliesXtreamRedactionAndLeavesPlainTextAlone() {
+        XCTAssertEqual(RedactingLogger.redactURLs("M3U : http(404)"), "M3U : http(404)")
+        XCTAssertFalse(RedactingLogger.redactURLs("x password=abc").contains("abc"))
+    }
 }

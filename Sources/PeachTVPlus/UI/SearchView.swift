@@ -61,8 +61,8 @@ final class SearchViewModel: ObservableObject {
     /// Purge totale de l'historique de recherche (déconnexion / dernière liste retirée, loi 25).
     static func wipeRecents() { UserDefaults.standard.removeObject(forKey: recentsDefaultsKey) }
 
-    func liveRequest(_ channel: LiveChannel) -> PlaybackRequest? {
-        container.activeFactory.map { PlaybackURLBuilder.live(channel, factory: $0) }
+    func liveRequest(_ channel: LiveChannel) async -> PlaybackRequest? {
+        await container.liveRequest(for: channel)
     }
     func movieRequest(_ movie: Movie) -> PlaybackRequest? {
         container.activeFactory.map { PlaybackURLBuilder.movie(movie, factory: $0) }
@@ -72,6 +72,7 @@ final class SearchViewModel: ObservableObject {
 struct SearchView: View {
     @StateObject private var vm: SearchViewModel
     @State private var presentation: PlayerPresentation?
+    @State private var playbackError = false
     @FocusState private var searchFocused: Bool
     @State private var didAutoFocus = false
     /// Volet Plex (Task 15), additif : `plexVM` est inerte tant que `plex == nil`.
@@ -116,6 +117,11 @@ struct SearchView: View {
             }
             .fullScreenCover(item: $presentation) { p in
                 PlayerView(request: p.request, onClose: { presentation = nil })
+            }
+            .alert("Lecture impossible", isPresented: $playbackError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Cette chaîne n'est plus dans la playlist ou la playlist est injoignable.")
             }
         }
     }
@@ -195,7 +201,13 @@ struct SearchView: View {
                     ForEach(vm.liveResults) { channel in
                         Button(channel.name) {
                             vm.commitRecent()
-                            if let r = vm.liveRequest(channel) { presentation = PlayerPresentation(request: r) }
+                            Task {
+                                if let r = await vm.liveRequest(channel) {
+                                    presentation = PlayerPresentation(request: r)
+                                } else {
+                                    playbackError = true
+                                }
+                            }
                         }
                     }
                 }

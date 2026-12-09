@@ -10,6 +10,17 @@
 
 ---
 
+## v1.23 (2026-12) — Source « M3U (lien) » — PORTÉE sur iOS (à valider par la CI)
+
+Android v1.23 : une liste de lecture peut être un **lien M3U** (une URL de playlist) au lieu d'un
+abonnement Xtream ; elle alimente **uniquement le Direct** (chaînes, logos `tvg-logo`, catégories
+`group-title`). Fiche de portage : [`superpowers/specs/2026-12-09-m3u-source-portage.md`](superpowers/specs/2026-12-09-m3u-source-portage.md).
+Implémenté : `Model/M3uLink`, `Networking/M3uParser|M3uClient|M3uStreamTable`, `Playlist.kind`,
+blob Keychain rétro-compatible, garde « M3U active ⇒ aucun appel `player_api` », sélecteur
+Xtream / M3U (lien) dans `LoginView`, états vides Films/Séries. **Hors lot** : EPG M3U (`url-tvg`/XMLTV),
+édition d'un lien, HLS fabriqué pour Cast. Écarts iOS assumés : sélecteur segmenté (chips Android),
+état vide explicite Films/Séries, tri par nom, plafond d'affichage Direct relevé à 10 000 pour M3U.
+
 ## v1.08 (2026-11-15) — 4 changements
 
 ### 1. Recherche d'émissions limitée aux chaînes de l'Accueil/Direct (en mémoire)
