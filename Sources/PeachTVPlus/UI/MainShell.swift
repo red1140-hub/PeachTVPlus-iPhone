@@ -7,27 +7,42 @@ struct MainShell: View {
     let container: AppContainer
     @ObservedObject var session: SessionViewModel
 
+    /// Onglet affiché. Démarrage **toujours sur Accueil** (déterministe : on ne laisse pas une
+    /// restauration d'état rouvrir l'app sur un autre onglet). La section **Direct** est, elle,
+    /// le défaut de `HomeView` (`section = 0`) → ouverture garantie sur Accueil / Direct.
+    @State private var tab: ShellTab = .accueil
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             HomeView(container: container)
                 .tabItem { Label("Accueil", systemImage: "house") }
+                .tag(ShellTab.accueil)
 
             PlexAwareSearchView(container: container)
                 .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
+                .tag(ShellTab.recherche)
 
             FavoritesView(container: container)
                 .tabItem { Label("Favoris", systemImage: "star") }
+                .tag(ShellTab.favoris)
 
             DownloadsView(container: container)
                 .tabItem { Label("Téléchargements", systemImage: "arrow.down.circle") }
+                .tag(ShellTab.telechargements)
 
             SettingsView(session: session)
                 .tabItem { Label("Réglages", systemImage: "gearshape") }
+                .tag(ShellTab.reglages)
         }
         .tint(Theme.accent)
         // Conteneur disponible pour les écrans Plex (boutons de téléchargement) sans accès statique.
         .environment(\.appContainer, container)
     }
+}
+
+/// Onglets de la barre du bas, dans l'ordre d'affichage. `accueil` est le défaut au lancement.
+private enum ShellTab: Hashable {
+    case accueil, recherche, favoris, telechargements, reglages
 }
 
 /// Recherche + volet Plex : n'active la recherche Plex que si un serveur Plex est actif, et la

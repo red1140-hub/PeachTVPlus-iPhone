@@ -22,7 +22,12 @@ struct RootView: View {
                 }
             }
             if showSplash {
-                SplashVideoView(onFinish: finishSplash).transition(.opacity)
+                // Identité stable (une seule instance) ; plein écran, au-dessus du contenu.
+                SplashVideoView(onFinish: finishSplash)
+                    .id("splash")
+                    .ignoresSafeArea()
+                    .zIndex(1)
+                    .transition(.opacity)
             }
         }
     }
