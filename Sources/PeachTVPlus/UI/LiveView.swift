@@ -261,7 +261,7 @@ final class LiveViewModel: ObservableObject {
     var selectedCategoryName: String {
         if selectedCategoryId == Self.favoritesCategoryId { return "★ Favoris" }
         if selectedCategoryId == nil || selectedCategoryId == Self.allId { return "Toutes les chaînes" }
-        return categories.first { $0.id == selectedCategoryId }?.name ?? "Catégorie"
+        return categories.first { $0.id == selectedCategoryId }?.name ?? String(localized: "Catégorie")
     }
 
     /// Catégorie par défaut = **« Québec » exact** (nom nettoyé des emojis/accents == « quebec »),

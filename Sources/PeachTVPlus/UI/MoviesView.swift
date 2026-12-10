@@ -194,7 +194,7 @@ final class MoviesViewModel: ObservableObject {
         case Self.favId:        return "★ Favoris"
         case Self.revoirId:     return "↺ Revoir"
         case nil, Self.allId:   return "Tous"
-        default:                return categories.first { $0.id == selectedCategoryId }?.name ?? "Catégorie"
+        default:                return categories.first { $0.id == selectedCategoryId }?.name ?? String(localized: "Catégorie")
         }
     }
 }

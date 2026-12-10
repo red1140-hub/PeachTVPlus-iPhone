@@ -292,7 +292,7 @@ struct EditPlaylistView: View {
             session.pendingCleartextHost = nil      // consommé → on demande confirmation
             cleartextHost = host
         } else {
-            error = session.errorMessage ?? "Impossible d'enregistrer la liste."
+            error = session.errorMessage ?? String(localized: "Impossible d'enregistrer la liste.")
         }
     }
 }

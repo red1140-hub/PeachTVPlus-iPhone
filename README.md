@@ -62,4 +62,4 @@ La signature + l'upload TestFlight se feront via Fastlane depuis la CI (jalon M7
 
 ## État
 
-Voir les jalons M0–M7 dans [`docs/PORT-SPEC.md`](docs/PORT-SPEC.md). Actuel : **M0 (scaffold)**.
+Voir les jalons M0–M7 dans [`docs/PORT-SPEC.md`](docs/PORT-SPEC.md). Le cœur de l'app est construit — réseau Xtream, stockage GRDB + sécurité, lecture (AVPlayer/VLC), téléchargement hors-ligne, UI responsive iPhone/iPad, et le module Plex — avec les lots de parité et d'amélioration qui se poursuivent. **Aucun Mac : tout build/test tourne sur Codemagic, donc tout est « à valider par la CI ».** Les deltas Android postérieurs à la synchro de référence (`PORT-SPEC.md` figée à v1.04) sont suivis dans [`docs/ANDROID-DELTAS.md`](docs/ANDROID-DELTAS.md).

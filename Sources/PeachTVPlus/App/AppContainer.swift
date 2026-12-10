@@ -216,6 +216,7 @@ final class AppContainer: ObservableObject {
             // a effacé les lignes avant qu'un `remove` n'ait relu son chemin.
             downloadManager.purgeAllFiles()
             SearchViewModel.wipeRecents()   // efface l'historique de recherche local (loi 25)
+            localMediaStore.clearAll()      // signets « Appareil » (non scopés par liste → dernière liste seulement)
             // Plex : serveurs + jetons (Keychain) + consentements HTTP par hôte + caches.
             wipePlexIdentityAndCaches()
             consent.revokeAll()             // « tout effacer » : consentements Xtream aussi

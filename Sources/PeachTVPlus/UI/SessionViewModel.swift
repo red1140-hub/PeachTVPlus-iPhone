@@ -32,7 +32,7 @@ final class SessionViewModel: ObservableObject {
     func login(server: String, username: String, password: String, allowCleartext: Bool = false) async -> Bool {
         errorMessage = nil
         guard let creds = XtreamCredentials.normalize(server: server, username: username, password: password) else {
-            errorMessage = "Adresse de serveur invalide."
+            errorMessage = String(localized: "Adresse de serveur invalide.")
             return false
         }
 
@@ -55,11 +55,11 @@ final class SessionViewModel: ObservableObject {
             refresh()
             return true
         case .invalidCredentials:
-            errorMessage = "Identifiants invalides."
+            errorMessage = String(localized: "Identifiants invalides.")
         case .expired:
-            errorMessage = "Cet abonnement est expiré."
+            errorMessage = String(localized: "Cet abonnement est expiré.")
         case .networkError(let message):
-            errorMessage = "Problème réseau : \(message)"
+            errorMessage = String(localized: "Problème réseau : \(message)")
         }
         return false
     }
@@ -150,7 +150,7 @@ final class SessionViewModel: ObservableObject {
             return false
         }
         guard let creds = XtreamCredentials.normalize(server: server, username: username, password: password) else {
-            errorMessage = "Adresse de serveur invalide."
+            errorMessage = String(localized: "Adresse de serveur invalide.")
             return false
         }
         if !creds.isSecure, let host = creds.host {

@@ -15,23 +15,23 @@ struct MainShell: View {
     var body: some View {
         TabView(selection: $tab) {
             HomeView(container: container)
-                .tabItem { Label("Accueil", systemImage: "house") }
+                .tabItem { Image(systemName: "house").accessibilityLabel(Text("Accueil")) }
                 .tag(ShellTab.accueil)
 
             PlexAwareSearchView(container: container)
-                .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
+                .tabItem { Image(systemName: "magnifyingglass").accessibilityLabel(Text("Recherche")) }
                 .tag(ShellTab.recherche)
 
             FavoritesView(container: container)
-                .tabItem { Label("Favoris", systemImage: "star") }
+                .tabItem { Image(systemName: "star").accessibilityLabel(Text("Favoris")) }
                 .tag(ShellTab.favoris)
 
             DownloadsView(container: container)
-                .tabItem { Label("Téléchargements", systemImage: "arrow.down.circle") }
+                .tabItem { Image(systemName: "arrow.down.circle").accessibilityLabel(Text("Téléchargements")) }
                 .tag(ShellTab.telechargements)
 
             SettingsView(session: session)
-                .tabItem { Label("Réglages", systemImage: "gearshape") }
+                .tabItem { Image(systemName: "gearshape").accessibilityLabel(Text("Réglages")) }
                 .tag(ShellTab.reglages)
         }
         .tint(Theme.accent)

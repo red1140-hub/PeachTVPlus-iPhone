@@ -33,6 +33,12 @@ final class LocalMediaStore {
     func removeFolderBookmark(_ data: Data) {
         defaults.set(folderBookmarks().filter { $0 != data }, forKey: folderKey)
     }
+
+    /// Purge TOTALE des signets (fichiers + dossiers) — « tout effacer » à la dernière liste (loi 25).
+    func clearAll() {
+        defaults.removeObject(forKey: fileKey)
+        defaults.removeObject(forKey: folderKey)
+    }
 }
 
 /// Source de contenu **100 % locale** (`file://`), première implémentation de `MediaProvider`.

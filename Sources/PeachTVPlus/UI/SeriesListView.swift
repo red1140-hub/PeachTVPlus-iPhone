@@ -162,7 +162,7 @@ final class SeriesListViewModel: ObservableObject {
         switch selectedCategoryId {
         case Self.favId:      return "★ Favoris"
         case nil, Self.allId: return "Toutes"
-        default:              return categories.first { $0.id == selectedCategoryId }?.name ?? "Catégorie"
+        default:              return categories.first { $0.id == selectedCategoryId }?.name ?? String(localized: "Catégorie")
         }
     }
 }

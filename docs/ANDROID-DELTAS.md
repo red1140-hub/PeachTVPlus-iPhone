@@ -6,7 +6,7 @@
 > portage iOS. **`../mytv-player` reste EN LECTURE SEULE.** Rien n'est obligatoire : à
 > l'équipe iOS de décider d'une éventuelle mise à jour.
 >
-> Source : équipe Android (DevRed1140). Dernière mise à jour : **2026-11-15 (Android v1.08).**
+> Source : équipe Android (DevRed1140). Dernière mise à jour : **2026-12-10** (couvre jusqu'à Android v1.23).
 
 ---
 
