@@ -5,6 +5,10 @@ enum PlexSort: Equatable {
     case year
     case addedAt
 
+    /// Tri à l'ouverture d'une bibliothèque : « Ajout récent » (aligné Android v1.21,
+    /// `PlexViewModel.sort = PlexSort.ADDED`).
+    static let defaultSort: PlexSort = .addedAt
+
     /// Valeur du paramètre `sort` Plex.
     var queryValue: String {
         switch self {

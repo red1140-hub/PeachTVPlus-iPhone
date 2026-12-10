@@ -171,15 +171,18 @@ du mapping et des écrans est dans `docs/PORT-SPEC.md`. Résumé des exigences n
   `PlaybackConsentGuard` à l'URL réellement castée (`CastMediaPlan.make`) avant `loadCurrentMedia`, et le ticker 0,5 s
   fait `cast.stopMedia()` si le consentement est révoqué en diffusion. Limite : détection au tick (≤ 0,5 s) ; un flux
   déjà tamponné par le moteur peut finir sa requête en cours.
-- **Plex** — module (historique de conception), spéc. détaillée :
-  `docs/superpowers/specs/2026-12-04-plex-interface-design.md`. Aucun écran Plex n'est codé à ce
-  jour (seul le protocole `MediaProvider` l'anticipe). Décisions actées : Plex = **5ᵉ sous-onglet**
-  de l'Accueil (point d'entrée manquant) ; à l'ouverture, **écran d'accueil Plex** peuplé des
-  **hubs renvoyés par le serveur** (Continuer à regarder, Récemment ajouté — Films, Meilleurs
-  films non vus, + les autres sections selon les réglages du serveur) ; **bouton
-  « Bibliothèques/serveurs »** en tête (choix serveur + bibliothèque). S'appuiera sur un futur
-  `PlexProvider` conforme à `MediaProvider`. **Gate brainstorming : rien n'est codé avant
-  validation du design** (le reste des écrans Plex est encore à spécifier).
+- **Plex — module (état réel, à valider par la CI)** : **construit et câblé**. Conception :
+  `docs/superpowers/specs/2026-12-04-plex-interface-design.md` ; finitions Android v1.15→v1.23 :
+  `docs/superpowers/specs/2026-12-10-plex-finitions-portage.md` (lot D, sous-lots D1→D5). Livré :
+  **5ᵉ sous-onglet « Plex »** de l'Accueil → **accueil à hubs** (renvoyés par le serveur), **bibliothèques
+  paginées** (60/page, défilement infini, tri Titre/Année/Ajout — **défaut « Ajout récent »**, aligné Android
+  v1.21 —, filtre « non vus »), **fiches film/série** (saisons/épisodes), distribution → titres de l'acteur,
+  **recherche** live du serveur actif, **téléchargement films + épisodes** (résolveur `plex:`), lecture
+  direct play + write-back `/:/timeline`, **multi-serveurs** (un serveur actif), **jeton en Keychain par
+  serveur**, consentement HTTP par hôte, **purge loi 25**. Erreurs : `PlexError.tokenExpired` (401 seulement →
+  action « Corriger ») ≠ `PlexError.accessDenied` (402/403/451 d'un serveur : pas d'abonnement/accès non
+  autorisé → message + « Réessayer », **sans** « Corriger »). Restent à faire (lot D) : fiche acteur enrichie,
+  recherche multi-serveurs, connexions parallèles + relais, liaison PIN plex.tv (optionnelle).
 
 ## Sécurité (voir `docs/security.md`)
 

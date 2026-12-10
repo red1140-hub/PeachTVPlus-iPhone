@@ -53,7 +53,9 @@ final class PlexLibraryViewModelTests: XCTestCase {
         XCTAssertEqual(vm.phase, .loaded)
         XCTAssertEqual(vm.items.map(\.ratingKey), ["0", "1"])
         XCTAssertFalse(vm.canLoadMore)
-        XCTAssertEqual(source.calls, [Call(sort: .titleAsc, unwatchedOnly: false, offset: 0, limit: 3)])
+        // Défaut = « Ajout récent » (Android v1.21).
+        XCTAssertEqual(vm.sort, .addedAt)
+        XCTAssertEqual(source.calls, [Call(sort: .addedAt, unwatchedOnly: false, offset: 0, limit: 3)])
     }
 
     func testEmptyLibraryYieldsEmptyPhase() async {
@@ -77,9 +79,9 @@ final class PlexLibraryViewModelTests: XCTestCase {
         let vm = makeVM(source)
         await vm.load()
         await vm.loadMore()
-        await vm.changeSort(.addedAt)
-        XCTAssertEqual(vm.sort, .addedAt)
-        XCTAssertEqual(source.calls.last, Call(sort: .addedAt, unwatchedOnly: false, offset: 0, limit: 3))
+        await vm.changeSort(.titleAsc)
+        XCTAssertEqual(vm.sort, .titleAsc)
+        XCTAssertEqual(source.calls.last, Call(sort: .titleAsc, unwatchedOnly: false, offset: 0, limit: 3))
         XCTAssertEqual(vm.items.count, 3)          // repart de la première page
     }
 
@@ -88,7 +90,7 @@ final class PlexLibraryViewModelTests: XCTestCase {
         source.all = items(1)
         let vm = makeVM(source)
         await vm.load()
-        await vm.changeSort(.titleAsc)
+        await vm.changeSort(.addedAt)       // = défaut courant
         XCTAssertEqual(source.calls.count, 1)
     }
 
@@ -99,7 +101,7 @@ final class PlexLibraryViewModelTests: XCTestCase {
         await vm.load()
         await vm.setUnwatchedOnly(true)
         XCTAssertTrue(vm.unwatchedOnly)
-        XCTAssertEqual(source.calls.last, Call(sort: .titleAsc, unwatchedOnly: true, offset: 0, limit: 3))
+        XCTAssertEqual(source.calls.last, Call(sort: .addedAt, unwatchedOnly: true, offset: 0, limit: 3))
     }
 
     func testPaginationAppendsNextPageUntilExhausted() async {
@@ -166,6 +168,15 @@ final class PlexLibraryViewModelTests: XCTestCase {
         let vm = makeVM(source)
         await vm.load()
         XCTAssertEqual(vm.phase, .error(PlexError.http(500).frenchMessage))
+    }
+
+    func testAccessDeniedIsErrorPhaseNotTokenExpired() async {
+        let source = FakeSource()
+        source.failure = PlexError.accessDenied(403)
+        let vm = makeVM(source)
+        await vm.load()
+        XCTAssertEqual(vm.phase, .error(PlexError.accessDenied(403).frenchMessage))
+        XCTAssertNotEqual(vm.phase, .tokenExpired)      // donc pas de bouton « Corriger »
     }
 
     func testLoadMoreFailureKeepsItemsAndFlagsRetry() async {

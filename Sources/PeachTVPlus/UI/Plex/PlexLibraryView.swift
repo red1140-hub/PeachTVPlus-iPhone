@@ -29,7 +29,7 @@ enum PlexLibrarySourceFactory {
 final class PlexLibraryViewModel: ObservableObject {
     @Published private(set) var items: [PlexItem] = []
     @Published private(set) var phase: PlexLoadPhase = .loading
-    @Published private(set) var sort: PlexSort = .titleAsc
+    @Published private(set) var sort: PlexSort = PlexSort.defaultSort
     @Published private(set) var unwatchedOnly = false
     @Published private(set) var isLoadingMore = false
     @Published private(set) var loadMoreFailed = false

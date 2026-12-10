@@ -87,14 +87,48 @@ final class PlexAPITests: XCTestCase {
         }
     }
 
-    func test403MapsToTokenExpired() async {
+    func test403MapsToAccessDeniedNotTokenExpired() async {
         MockURLProtocol.respond(statusCode: 403, json: "{}")
         do {
             _ = try await makeAPI().librarySections()
             XCTFail("403 doit lever une erreur")
         } catch {
-            XCTAssertEqual(error as? PlexError, .tokenExpired)
+            XCTAssertEqual(error as? PlexError, .accessDenied(403))
+            XCTAssertNotEqual(error as? PlexError, .tokenExpired)
         }
+    }
+
+    func test402And451MapToAccessDenied() async {
+        for code in [402, 451] {
+            MockURLProtocol.respond(statusCode: code, json: "{}")
+            do {
+                _ = try await makeAPI().hubs()
+                XCTFail("\(code) doit lever une erreur")
+            } catch {
+                XCTAssertEqual(error as? PlexError, .accessDenied(code))
+            }
+        }
+    }
+
+    func testFromServerStatusTable() {
+        XCTAssertEqual(PlexError.fromServerStatus(401), .tokenExpired)
+        XCTAssertEqual(PlexError.fromServerStatus(402), .accessDenied(402))
+        XCTAssertEqual(PlexError.fromServerStatus(403), .accessDenied(403))
+        XCTAssertEqual(PlexError.fromServerStatus(451), .accessDenied(451))
+        XCTAssertNil(PlexError.fromServerStatus(404))
+        XCTAssertNil(PlexError.fromServerStatus(500))
+    }
+
+    func testAccessDeniedMessageIsFrenchWithoutSecretNorCorrectAction() {
+        let message = PlexError.accessDenied(403).frenchMessage
+        XCTAssertTrue(message.contains("abonnement Plex"))
+        XCTAssertFalse(message.contains("TKN"))
+        XCTAssertNotEqual(message, PlexError.tokenExpired.frenchMessage)
+    }
+
+    func testDefaultSortIsAddedAt() {
+        XCTAssertEqual(PlexSort.defaultSort, .addedAt)
+        XCTAssertEqual(PlexSort.defaultSort.queryValue, "addedAt:desc")
     }
 
     func test500MapsToHTTPError() async {

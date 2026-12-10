@@ -10,6 +10,22 @@
 
 ---
 
+## Plex v1.21/v1.22 — Lot D1 : accès refusé ≠ jeton expiré + tri par défaut — PORTÉ sur iOS (à valider par la CI)
+
+Fiche : [`superpowers/specs/2026-12-10-plex-finitions-portage.md`](superpowers/specs/2026-12-10-plex-finitions-portage.md) (§1.3, §1.6).
+- **Accès refusé** (Android `isAccessDenied`) : `PlexError.accessDenied(Int)` ; `PlexAPI.send` mappe
+  **401 → `tokenExpired`**, **402/403/451 → `accessDenied`** (`PlexError.fromServerStatus`). L'UI l'affiche en
+  `.error(message)` (« Accès refusé — … abonnement Plex … ») avec « Réessayer » seulement, **sans** action
+  « Corriger le jeton ». plex.tv (`PlexTVAPI`) inchangé : 401 et 403 restent `tokenExpired`.
+- **Tri par défaut** : bibliothèque ouverte en « Ajout récent » (`PlexSort.defaultSort = .addedAt`), comme Android
+  v1.21 (`PlexViewModel.sort = ADDED`). **Déviation assumée** : tri **côté serveur** (`sort=`), pas côté client,
+  car la bibliothèque est paginée (un tri client sur une page partielle serait faux).
+- **Reste** (lot D, sous-lots suivants) : sonde de flux `Range: bytes=0-0`, ping « accès refusé » dans l'écran
+  Serveurs (le ping renvoie un booléen : 403 s'y affiche encore « hors ligne »), fiche acteur enrichie (D2),
+  recherche multi-serveurs (D3), connexions parallèles + relais (D4).
+
+---
+
 ## v1.23 (2026-12) — Source « M3U (lien) » — PORTÉE sur iOS (à valider par la CI)
 
 Android v1.23 : une liste de lecture peut être un **lien M3U** (une URL de playlist) au lieu d'un

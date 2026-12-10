@@ -1,20 +1,34 @@
 import Foundation
 
-/// Erreurs typées de la couche Plex. 401/403 → `.tokenExpired` (jeton expiré/invalide en cours
+/// Erreurs typées de la couche Plex. 401 → `.tokenExpired` (jeton expiré/invalide en cours
 /// de navigation : l'UI affiche un bandeau + action « Corriger », jamais un écran muet).
+/// 402/403/451 d'un **serveur** → `.accessDenied` (pas d'abonnement Plex, bibliothèque non autorisée…) :
+/// corriger le jeton n'y changerait rien, donc **aucune** action « Corriger » (message + « Réessayer »).
 enum PlexError: Error, Equatable {
     case invalidResponse
     case http(Int)
     case tokenExpired
+    case accessDenied(Int)
     case transport(String)
     case decoding(String)
 }
 
 extension PlexError {
+    /// Classe un statut HTTP d'erreur renvoyé par un **serveur** Plex (pur, testé).
+    /// `nil` = ni 401 ni refus d'accès : le code appelant décide (`.http`).
+    static func fromServerStatus(_ code: Int) -> PlexError? {
+        switch code {
+        case 401:           return .tokenExpired
+        case 402, 403, 451: return .accessDenied(code)
+        default:            return nil
+        }
+    }
+
     /// Message court en français, **sûr à afficher** (aucun jeton, aucune URL).
     var frenchMessage: String {
         switch self {
         case .tokenExpired:           return "Le jeton Plex est expiré ou invalide. Corrigez-le dans les serveurs."
+        case .accessDenied:           return "Accès refusé — cet élément nécessite un abonnement Plex ou n'est pas accessible avec ce compte."
         case .transport(let message): return "Connexion au serveur Plex impossible (\(message))."
         case .http(let code):         return "Erreur du serveur Plex (code \(code))."
         case .invalidResponse:        return "Réponse inattendue du serveur Plex."
@@ -157,10 +171,10 @@ struct PlexAPI: PlexAPIProtocol {
         guard let http = response as? HTTPURLResponse else { throw PlexError.invalidResponse }
         switch http.statusCode {
         case 200..<300: return data
-        case 401, 403:  throw PlexError.tokenExpired
         default:
             RedactingLogger.error("Plex: statut HTTP \(http.statusCode)")
-            throw PlexError.http(http.statusCode)
+            // 401 → jeton expiré ; 402/403/451 → accès refusé (≠ jeton) ; reste → erreur HTTP.
+            throw PlexError.fromServerStatus(http.statusCode) ?? PlexError.http(http.statusCode)
         }
     }
 
