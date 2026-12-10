@@ -301,7 +301,23 @@ struct EditPlaylistView: View {
 
 /// Historique des versions, affiché dans Réglages → Nouveautés.
 enum Changelog {
-    static let currentVersion = entries.first?.version ?? "—"
+    /// Version courante = la plus haute des entrées (comparaison NUMÉRIQUE par composant : « 1.9 » < « 1.13 »),
+    /// indépendante de l'ordre de saisie du tableau.
+    static var currentVersion: String { entries.max { compare($0.version, $1.version) < 0 }?.version ?? "—" }
+
+    /// Comparaison numérique de versions « a.b.c » (composants manquants = 0). −1 / 0 / 1.
+    static func compare(_ a: String, _ b: String) -> Int {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }
+        let y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+            if l != r { return l < r ? -1 : 1 }
+        }
+        return 0
+    }
+
+    /// Entrées de la plus récente à la plus ancienne (tri numérique, jamais l'ordre du tableau).
+    static var sortedEntries: [Entry] { entries.sorted { compare($0.version, $1.version) > 0 } }
 
     struct Entry: Identifiable {
         var id: String { version }
@@ -311,6 +327,16 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "1.24", date: "2026-12",
+              lines: [
+                "Plex : accueil à hubs, bibliothèques, fiches film/série, recherche, téléchargement et lecture.",
+                "Plex : plusieurs serveurs, recherche multi-serveurs, connexions parallèles et repli par relais.",
+                "Plex : fiche acteur enrichie (photo, biographie), option à activer dans Réglages.",
+                "Listes de lecture M3U (lien) : Direct en liste simple, sans guide horaire.",
+                "Favoris Direct : réorganisation (Monter / Descendre) ; recherche multi-mots.",
+                "Lecteur : format d'image Ajusté / Zoom / Rempli.",
+                "Recherche : bouton Annuler pour quitter la saisie.",
+              ]),
         Entry(version: "1.13", date: "2026-11",
               lines: [
                 "Nouvel onglet « Appareil » : lecture de vos fichiers vidéo locaux.",
@@ -330,7 +356,7 @@ enum Changelog {
 struct ChangelogView: View {
     var body: some View {
         List {
-            ForEach(Changelog.entries) { entry in
+            ForEach(Changelog.sortedEntries) { entry in
                 Section("Version \(entry.version) · \(entry.date)") {
                     ForEach(entry.lines, id: \.self) { line in
                         Label(line, systemImage: "checkmark.seal")

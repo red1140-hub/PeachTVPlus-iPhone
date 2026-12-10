@@ -32,6 +32,9 @@ final class SearchViewModel: ObservableObject {
         liveResults = []; movieResults = []; seriesResults = []
     }
 
+    /// Le bouton « Annuler » apparaît quand la recherche est active (focus clavier ou texte saisi).
+    nonisolated static func showsCancel(focused: Bool, query: String) -> Bool { focused || !query.isEmpty }
+
     var hasResults: Bool { !liveResults.isEmpty || !movieResults.isEmpty || !seriesResults.isEmpty }
 
     /// Mémorise la recherche courante (à la soumission ou quand un résultat est ouvert).
@@ -96,7 +99,7 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                searchBar
+                searchRow
                 Divider()
                 content
             }
@@ -153,8 +156,26 @@ struct SearchView: View {
         }
         .padding(10)
         .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, showsCancel ? 4 : 12)
         .padding(.vertical, 8)
+    }
+
+    /// « Annuler » visible dès que la recherche est active (clavier ouvert ou saisie en cours).
+    private var showsCancel: Bool { SearchViewModel.showsCancel(focused: searchFocused, query: vm.query) }
+
+    private var searchRow: some View {
+        HStack(spacing: 0) {
+            searchBar
+            if showsCancel {
+                Button("Annuler") {
+                    searchFocused = false     // ferme le clavier
+                    vm.query = ""             // vide la saisie (relance onChange → résultats vidés)
+                }
+                .padding(.trailing, 12)
+                .accessibilityHint("Efface la recherche et ferme le clavier")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -197,6 +218,7 @@ struct SearchView: View {
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var resultsList: some View {
@@ -241,6 +263,7 @@ struct SearchView: View {
             }
             plexSections
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     // MARK: - Plex (Task 15, additif)

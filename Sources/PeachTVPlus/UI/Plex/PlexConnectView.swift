@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Écran « Ajouter / reconnecter un serveur Plex » (Task 10).
 //
@@ -286,6 +287,31 @@ final class PlexConnectViewModel: ObservableObject {
         return found
     }
 
+    /// Fin de la liaison par PIN (plex.tv/link) : le jeton reçu devient le jeton de COMPTE (Keychain
+    /// `ThisDeviceOnly`, comme la saisie manuelle « Mémoriser »), puis enchaîne la découverte des
+    /// serveurs existante. Le jeton ne transite par aucun champ de saisie ni état publié.
+    func completeLink(accountToken token: String) async {
+        guard !token.isEmpty else { return }
+        store.plexAccountToken = token
+        discoveryMessage = nil
+        discovered = []
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let found = try await backend.discover(accountToken: token)
+            discovered = found
+            discoveryMessage = found.isEmpty
+                ? String(localized: "Compte Plex lié, mais aucun serveur n'est associé à ce compte. Vérifie qu'un serveur Plex est connecté à ce compte, ou utilise la connexion manuelle.")
+                : nil
+        } catch is CancellationError {
+            return
+        } catch PlexError.tokenExpired {
+            discoveryMessage = String(localized: "Compte lié, mais plex.tv a refusé le jeton. Relance la connexion.")
+        } catch {
+            discoveryMessage = String(localized: "Compte lié, mais la liste des serveurs est indisponible. Utilise « Chercher avec le compte mémorisé » plus tard.")
+        }
+    }
+
     func forgetAccountToken() {
         store.plexAccountToken = nil
         accountToken = ""
@@ -330,20 +356,29 @@ final class PlexConnectViewModel: ObservableObject {
 
 struct PlexConnectView: View {
     @StateObject private var vm: PlexConnectViewModel
+    @StateObject private var link: PlexLinkViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var showDiscovery = false
+    @State private var codeCopied = false
 
     init(store: PlexCredentialStore,
          reconnecting: PlexServer? = nil,
          backend: PlexConnectBackend = LivePlexConnectBackend(),
-         resolve: PlexResolveFunction? = PlexConnectionSettler.liveResolve()) {
-        _vm = StateObject(wrappedValue: PlexConnectViewModel(store: store, backend: backend,
-                                                             reconnecting: reconnecting,
-                                                             resolve: resolve))
+         resolve: PlexResolveFunction? = PlexConnectionSettler.liveResolve(),
+         linkClient: PlexLinkClient = PlexLinkAPI()) {
+        let connect = PlexConnectViewModel(store: store, backend: backend,
+                                           reconnecting: reconnecting, resolve: resolve)
+        _vm = StateObject(wrappedValue: connect)
+        _link = StateObject(wrappedValue: PlexLinkViewModel(client: linkClient, onToken: { token in
+            await connect.completeLink(accountToken: token)
+        }))
     }
 
     var body: some View {
         Form {
+            linkSection
+            discoveredSection
             manualSection
             discoverySection
         }
@@ -363,7 +398,106 @@ struct PlexConnectView: View {
         } message: {
             Text("Le serveur \(vm.cleartextHost) utilise HTTP : le jeton et le contenu circulent sans chiffrement sur ton réseau. Acceptable pour un serveur sur ton réseau local.")
         }
-        .onDisappear { vm.clearSecrets() }
+        .onDisappear {
+            vm.clearSecrets()
+            link.cancel()                // ferme l'écran → Task annulée, plus aucune requête de sondage
+        }
+    }
+
+    // MARK: Liaison par PIN (plex.tv/link)
+
+    private var linkSection: some View {
+        Section {
+            switch link.state {
+            case .idle, .linked:
+                Button {
+                    link.start()
+                } label: {
+                    Label("Se connecter avec Plex", systemImage: "person.badge.key")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+                .disabled(vm.isWorking)
+            case .requesting:
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Demande du code à plex.tv…")
+                }
+                Button("Annuler", role: .cancel) { link.cancel() }
+            case .waiting(let code):
+                VStack(spacing: 12) {
+                    Text("Va sur plex.tv/link et entre ce code :")
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                    Text(verbatim: code)
+                        .font(.system(size: 44, weight: .bold, design: .monospaced))
+                        .tracking(6)
+                        .textSelection(.enabled)
+                        .accessibilityLabel(Text("Code Plex : \(code.map(String.init).joined(separator: " "))"))
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("En attente de la liaison…")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                Button {
+                    openURL(PlexLinkAPI.linkPageURL)
+                } label: {
+                    Label("Ouvrir plex.tv/link", systemImage: "safari")
+                }
+                Button {
+                    UIPasteboard.general.string = code
+                    codeCopied = true
+                } label: {
+                    Label(codeCopied ? "Code copié" : "Copier le code", systemImage: "doc.on.doc")
+                }
+                Button("Annuler", role: .cancel) { link.cancel(); codeCopied = false }
+            case .failed(let message):
+                Label {
+                    Text(verbatim: message)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.red)
+                Button("Demander un nouveau code") { codeCopied = false; link.start() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.accent)
+            }
+        } header: {
+            Text("Connexion avec Plex")
+        } footer: {
+            Text("Méthode officielle : tu saisis un code sur plex.tv/link, sans copier de jeton. Le jeton du compte est stocké chiffré sur cet appareil uniquement.")
+        }
+    }
+
+    /// Serveurs trouvés (par liaison ou par jeton de compte saisi) — une seule liste pour les deux voies.
+    @ViewBuilder
+    private var discoveredSection: some View {
+        if !vm.discovered.isEmpty || (vm.discoveryMessage != nil && !showDiscovery) {
+            Section {
+                if let message = vm.discoveryMessage, !showDiscovery {
+                    Text(verbatim: message).font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(vm.discovered, id: \.server.id) { item in
+                    Button {
+                        Task { if await vm.selectDiscovered(item) { dismiss() } }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: item.server.name)         // donnée serveur : jamais interprétée
+                                .foregroundStyle(.primary)
+                            Text(item.server.isLocal ? "Local" : "Distant")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(vm.isWorking)
+                }
+            } header: {
+                Text("Serveurs trouvés")
+            }
+        }
     }
 
     // MARK: Manuel
@@ -437,19 +571,6 @@ struct PlexConnectView: View {
                 }
                 if let message = vm.discoveryMessage {
                     Text(verbatim: message).font(.subheadline).foregroundStyle(.secondary)
-                }
-                ForEach(vm.discovered, id: \.server.id) { item in
-                    Button {
-                        Task { if await vm.selectDiscovered(item) { dismiss() } }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: item.server.name)         // donnée serveur : jamais interprétée
-                                .foregroundStyle(.primary)
-                            Text(item.server.isLocal ? "Local" : "Distant")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .disabled(vm.isWorking)
                 }
             } label: {
                 Label("Trouver mes serveurs automatiquement", systemImage: "magnifyingglass")

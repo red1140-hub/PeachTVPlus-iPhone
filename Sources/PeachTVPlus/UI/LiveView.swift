@@ -111,6 +111,9 @@ final class LiveViewModel: ObservableObject {
         channels = source.filter { !hiddenIds.contains($0.id) }   // on masque les chaînes cachées
     }
 
+    /// La grille horaire n'existe que si la source a un EPG (Xtream). M3U : liste simple.
+    nonisolated static func showsGuideGrid(isM3uActive: Bool) -> Bool { !isM3uActive }
+
     func isFavorite(_ c: LiveChannel) -> Bool { favoriteIds.contains(c.id) }
 
     func toggleFavorite(_ c: LiveChannel) {
@@ -255,9 +258,43 @@ struct LiveView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if vm.channels.isEmpty {
             emptyState
-        } else {
+        } else if LiveViewModel.showsGuideGrid(isM3uActive: container.isM3uActive) {
             guideGrid
+        } else {
+            plainChannelList
         }
+    }
+
+    // MARK: Liste simple (source sans EPG : M3U) — une ligne pleine largeur par chaîne
+
+    /// M3U n'a pas d'EPG : la grille horaire (canevas 24 h, `fullEpg` toujours vide) n'a aucun sens
+    /// et n'afficherait que des lignes vides. Liste simple, tri par nom (déjà fait par le catalogue).
+    private var plainChannelList: some View {
+        List(vm.channels) { channel in
+            Button {
+                if let idx = vm.channels.firstIndex(of: channel) {
+                    presentation = LivePresentation(index: idx)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    ChannelLogo(url: channel.iconURL)
+                        .frame(width: 40, height: 40)
+                    Text(verbatim: channel.name)      // nom de playlist = donnée hostile : affiché tel quel
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if vm.isFavorite(channel) {
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(Theme.ratingStar)
+                            .accessibilityLabel("Favori")
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu { channelMenu(channel) }
+        }
+        .listStyle(.plain)
+        .refreshable { await vm.refresh() }
     }
 
     // MARK: Grille façon téléviseur — chaînes à gauche, axe de temps PARTAGÉ à droite
@@ -345,7 +382,10 @@ struct LiveView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu {
+        .contextMenu { channelMenu(channel) }
+    }
+
+    @ViewBuilder private func channelMenu(_ channel: LiveChannel) -> some View {
             Button {
                 vm.toggleFavorite(channel)
             } label: {
@@ -371,7 +411,6 @@ struct LiveView: View {
             } label: {
                 Label("Cacher la chaîne", systemImage: "eye.slash")
             }
-        }
     }
 
     // MARK: Ligne horaire d'une chaîne (cases positionnées par le temps + trait « maintenant »)
