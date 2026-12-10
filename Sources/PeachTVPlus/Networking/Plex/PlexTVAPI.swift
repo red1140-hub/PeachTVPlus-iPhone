@@ -23,14 +23,20 @@ struct PlexTVAPI: PlexAccountDiscovering {
         self.session = session
     }
 
-    func discoverServers(accountToken: String) async throws -> [PlexDiscoveredServer] {
+    /// URL de la requête `resources` (pure, testée). `includeRelay=1` : on mémorise aussi les relais
+    /// (repli quand aucune connexion directe n'est joignable) ; le jeton n'est JAMAIS dans l'URL.
+    static func resourcesURL() -> URL? {
         var components = URLComponents()
         components.scheme = "https"
         components.host = "plex.tv"
         components.path = "/api/v2/resources"
         components.queryItems = [URLQueryItem(name: "includeHttps", value: "1"),
-                                 URLQueryItem(name: "includeRelay", value: "0")]
-        guard let url = components.url else { throw PlexError.invalidResponse }
+                                 URLQueryItem(name: "includeRelay", value: "1")]
+        return components.url
+    }
+
+    func discoverServers(accountToken: String) async throws -> [PlexDiscoveredServer] {
+        guard let url = Self.resourcesURL() else { throw PlexError.invalidResponse }
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 20

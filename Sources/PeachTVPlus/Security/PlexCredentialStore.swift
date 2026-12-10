@@ -12,6 +12,15 @@ private struct PersistedPlexServer: Codable, Equatable {
     let name: String
     let address: String
     let isLocal: Bool
+    /// Connexions candidates. **Optionnel** : un blob ancien (sans ce champ) se relit sans perte.
+    /// URL nues — JAMAIS de jeton dans ce blob (le jeton vit en Keychain, item séparé).
+    var connections: [PersistedConnection]?
+}
+
+private struct PersistedConnection: Codable, Equatable {
+    let url: String
+    let isLocal: Bool
+    let isRelay: Bool
 }
 
 /// Stockage **chiffré** (Keychain `...ThisDeviceOnly`, non iCloud) des serveurs Plex, de leurs
@@ -56,7 +65,12 @@ final class PlexCredentialStore: @unchecked Sendable {
         var state = loadState()
         let persisted = PersistedPlexServer(id: server.id, name: server.name,
                                             address: server.address.absoluteString,
-                                            isLocal: server.isLocal)
+                                            isLocal: server.isLocal,
+                                            connections: server.connections.isEmpty ? nil
+                                                : server.connections.map {
+                                                    PersistedConnection(url: $0.url.absoluteString,
+                                                                        isLocal: $0.isLocal, isRelay: $0.isRelay)
+                                                })
         if let i = state.servers.firstIndex(where: { $0.id == server.id }) {
             state.servers[i] = persisted
         } else {
@@ -64,6 +78,34 @@ final class PlexCredentialStore: @unchecked Sendable {
         }
         if state.activeId == nil { state.activeId = server.id }   // 1er serveur = actif
         saveState(state)
+    }
+
+    /// Change l'adresse COURANTE d'un serveur (gagnante du résolveur). Refusée (retourne `false`, rien n'est
+    /// écrit) si le serveur est inconnu ou si `address` n'est ni l'adresse actuelle ni l'une de ses
+    /// connexions connues : le jeton ne doit jamais être redirigé vers un hôte arbitraire. `isLocal` suit la
+    /// connexion retenue. Le jeton n'est ni lu ni écrit ici.
+    @discardableResult
+    func updateAddress(serverId: String, to address: URL) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        var state = loadState()
+        guard let i = state.servers.firstIndex(where: { $0.id == serverId }),
+              let newKey = PlexConnection.endpointKey(address) else { return false }
+        let current = state.servers[i]
+        // Relais http jamais retenu (défense en profondeur, comme `toServer`).
+        let known = (current.connections ?? []).filter {
+            !$0.isRelay || URL(string: $0.url)?.scheme?.lowercased() == "https"
+        }
+        let match = known.first { c in URL(string: c.url).flatMap(PlexConnection.endpointKey) == newKey }
+        let isCurrent = URL(string: current.address).flatMap(PlexConnection.endpointKey) == newKey
+        guard match != nil || isCurrent else { return false }
+        // On persiste l'URL CONNUE (jamais celle de l'appelant : chemin / userinfo / query ignorés).
+        let stored = match?.url ?? current.address
+        state.servers[i] = PersistedPlexServer(id: current.id, name: current.name,
+                                               address: stored,
+                                               isLocal: match.map { $0.isLocal && !$0.isRelay } ?? current.isLocal,
+                                               connections: current.connections)
+        saveState(state)
+        return true
     }
 
     /// Retire le serveur **et** son jeton. Si c'était le serveur actif, bascule sur le premier restant.
@@ -167,6 +209,11 @@ final class PlexCredentialStore: @unchecked Sendable {
 
     private static func toServer(_ p: PersistedPlexServer) -> PlexServer? {
         guard let url = URL(string: p.address) else { return nil }
-        return PlexServer(id: p.id, name: p.name, address: url, isLocal: p.isLocal)
+        let connections: [PlexConnection] = (p.connections ?? []).compactMap { c in
+            guard let u = URL(string: c.url), PlexConnection.endpointKey(u) != nil else { return nil }
+            if c.isRelay, u.scheme?.lowercased() != "https" { return nil }   // relais : https uniquement
+            return PlexConnection(url: u, isLocal: c.isLocal, isRelay: c.isRelay)
+        }
+        return PlexServer(id: p.id, name: p.name, address: url, isLocal: p.isLocal, connections: connections)
     }
 }

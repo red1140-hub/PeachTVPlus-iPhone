@@ -97,7 +97,56 @@ enum PlexMapping {
                   let id = clean(device.clientIdentifier),
                   let name = clean(device.name),
                   let chosen = bestConnection(device.connections) else { return nil }
-            return PlexServer(id: id, name: name, address: chosen.url, isLocal: chosen.local)
+            return PlexServer(id: id, name: name, address: chosen.url, isLocal: chosen.local,
+                              connections: orderedConnections(device.connections))
+        }
+    }
+
+    /// Connexions candidates **valides**, dédoublonnées et triées par préférence :
+    /// locale > directe `.plex.direct` > autre directe > relais (ordre d'origine conservé à rang égal).
+    /// Les relais ne sont acceptés qu'en https ; les URL http non-relais restent permises (le consentement
+    /// HTTP est vérifié ailleurs, avant tout envoi). Pur, testable.
+    static func orderedConnections(_ connections: [ConnectionDTO]) -> [PlexConnection] {
+        var indexByKey: [String: Int] = [:]
+        var unique: [PlexConnection] = []
+        for c in validConnections(connections) {
+            guard let key = PlexConnection.endpointKey(c.url) else { continue }
+            if let i = indexByKey[key] {
+                // Même point d'accès annoncé deux fois : on garde la 1re entrée, en retenant « locale ».
+                if c.isLocal, !unique[i].isRelay, !c.isRelay, !unique[i].isLocal {
+                    unique[i] = PlexConnection(url: unique[i].url, isLocal: true, isRelay: false)
+                }
+            } else {
+                indexByKey[key] = unique.count
+                unique.append(c)
+            }
+        }
+        return unique.enumerated()
+            .sorted { a, b in
+                let ra = connectionRank(a.element), rb = connectionRank(b.element)
+                return ra != rb ? ra < rb : a.offset < b.offset
+            }
+            .map(\.element)
+    }
+
+    private static func connectionRank(_ c: PlexConnection) -> Int {
+        if c.isRelay { return 3 }
+        if c.isLocal { return 0 }
+        if c.url.host?.lowercased().hasSuffix(".plex.direct") == true { return 1 }
+        return 2
+    }
+
+    /// URI exploitables : http(s) avec hôte, sans identifiants intégrés, relais en https uniquement.
+    private static func validConnections(_ connections: [ConnectionDTO]) -> [PlexConnection] {
+        connections.compactMap { c -> PlexConnection? in
+            guard let raw = c.uri, let url = URL(string: raw),
+                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  url.host?.isEmpty == false,
+                  url.user == nil, url.password == nil,
+                  url.query == nil, url.fragment == nil else { return nil }   // URL nue : aucun jeton embarquable
+            let relay = c.relay ?? false
+            if relay && scheme != "https" { return nil }      // relais : https uniquement
+            return PlexConnection(url: url, isLocal: c.local ?? false, isRelay: relay)
         }
     }
 
@@ -112,18 +161,14 @@ enum PlexMapping {
         return out
     }
 
-    /// Préfère une connexion directe locale, puis directe distante, puis relais.
+    /// Valeur INITIALE de `address` : connexion directe locale, puis directe distante, puis relais
+    /// (non sondée ; le résolveur `PlexConnectionResolver` affinera plus tard).
     private static func bestConnection(_ connections: [ConnectionDTO]) -> (url: URL, local: Bool)? {
-        let valid: [(url: URL, local: Bool, relay: Bool)] = connections.compactMap { c -> (url: URL, local: Bool, relay: Bool)? in
-            guard let raw = c.uri, let url = URL(string: raw),
-                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-                  url.host?.isEmpty == false else { return nil }
-            return (url, c.local ?? false, c.relay ?? false)
-        }
-        let best = valid.first { !$0.relay && $0.local }
-            ?? valid.first { !$0.relay }
+        let valid = validConnections(connections)
+        let best = valid.first { !$0.isRelay && $0.isLocal }
+            ?? valid.first { !$0.isRelay }
             ?? valid.first
-        return best.map { (url: $0.url, local: $0.local) }
+        return best.map { (url: $0.url, local: $0.isLocal) }
     }
 
     // MARK: - Helpers

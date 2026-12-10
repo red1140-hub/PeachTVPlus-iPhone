@@ -6,11 +6,31 @@ import Foundation
 // interprétée).
 
 /// Un serveur Plex enregistré. **Le jeton n'est PAS dans le modèle** (Keychain).
-struct PlexServer: Identifiable, Equatable {
+struct PlexServer: Identifiable, Equatable, Sendable {
     let id: String          // machineIdentifier / identifiant stable choisi à l'ajout
     var name: String
-    var address: URL        // base : http(s)://hôte:port (plex.direct = certificat valide)
+    var address: URL        // base : http(s)://hôte:port (plex.direct = certificat valide) = connexion COURANTE
     var isLocal: Bool
+    /// Toutes les connexions candidates (locale / directe / relais), triées par préférence. Vide pour un
+    /// serveur saisi à la main (une seule adresse). Valeur par défaut : les `init` existants restent valides.
+    /// Aucune URL de cette liste ne porte de jeton.
+    var connections: [PlexConnection] = []
+}
+
+/// Une adresse candidate d'un serveur Plex (URL nue : jamais de jeton, jamais d'identifiants).
+struct PlexConnection: Equatable, Sendable {
+    let url: URL
+    let isLocal: Bool
+    let isRelay: Bool
+
+    /// Clé d'identité d'un point d'accès : schéma + hôte (minuscules) + port effectif. `nil` si l'URL n'est
+    /// pas http(s) ou n'a pas d'hôte. Sert au dédoublonnage et à la vérification « adresse connue ».
+    static func endpointKey(_ url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        let port = url.port ?? (scheme == "https" ? 443 : 80)
+        return "\(scheme)://\(host):\(port)"
+    }
 }
 
 enum PlexLibraryKind: Equatable {

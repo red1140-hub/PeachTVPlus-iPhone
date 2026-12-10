@@ -196,6 +196,28 @@ struct ConnectionDTO: Decodable {
     let uri: String?
     let local: Bool?
     let relay: Bool?
+    /// Champ JSON `protocol` (« http » / « https »). Informatif : le schéma de l'URI fait foi.
+    let proto: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case uri, local, relay
+        case proto = "protocol"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uri = try? c.decodeIfPresent(String.self, forKey: .uri)
+        local = try? c.decodeIfPresent(Bool.self, forKey: .local)
+        relay = try? c.decodeIfPresent(Bool.self, forKey: .relay)
+        proto = try? c.decodeIfPresent(String.self, forKey: .proto)
+    }
+
+    init(uri: String?, local: Bool? = nil, relay: Bool? = nil, proto: String? = nil) {
+        self.uri = uri
+        self.local = local
+        self.relay = relay
+        self.proto = proto
+    }
 }
 
 // MARK: - Service de métadonnées (discover.provider.plex.tv, fiche acteur)
