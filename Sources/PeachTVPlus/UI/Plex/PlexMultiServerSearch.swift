@@ -21,7 +21,7 @@ struct PlexSearchEntry: Sendable {
 
 /// Échec d'un serveur. `tokenExpired` (401) ≠ tout le reste (injoignable, lent, `accessDenied` 402/403/451…) :
 /// seul le premier propose « Corriger ».
-struct PlexSearchFailure: Equatable, Sendable {
+struct PlexSearchFailure: Error, Equatable, Sendable {
     enum Kind: Equatable, Sendable { case tokenExpired, other }
     let kind: Kind
     /// Message français sûr (jamais d'URL ni de jeton).
