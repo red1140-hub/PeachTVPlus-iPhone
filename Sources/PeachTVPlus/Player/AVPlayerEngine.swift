@@ -55,10 +55,8 @@ final class AVPlayerEngine: VideoEngine {
         self.isLive = isLive
         setState(.preparing)
 
-        // Session audio en lecture : routage AirPlay propre + audio en arrière-plan / écran
-        // verrouillé (mode `audio` déclaré dans project.yml). Même posture qu'au splash vidéo.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // Session audio (`.playback`/`.moviePlayback`) : centralisée dans `PlaybackAudioSession`,
+        // posée par `PlaybackCoordinator.start` pour les deux moteurs (AVPlayer et VLC).
 
         let item = AVPlayerItem(url: url)
         item.preferredForwardBufferDuration = profile.forwardBufferSeconds(isLive: isLive)

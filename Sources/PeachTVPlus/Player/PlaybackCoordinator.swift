@@ -153,6 +153,9 @@ final class PlaybackCoordinator: ObservableObject {
         }
         epoch &+= 1                 // invalide les retry programmés avant ce (re)démarrage
 
+        // Session audio partagée AVPlayer + VLC (audio en arrière-plan / écran verrouillé, AirPlay).
+        PlaybackAudioSession.activate()
+
         engine?.onStateChange = nil
         engine?.stop()
 

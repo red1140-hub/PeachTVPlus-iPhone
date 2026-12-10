@@ -51,6 +51,8 @@ struct PlayerView: View {
     /// Fournit le consentement HTTP recontrôlé par le coordinateur (URL Plex `http` à jeton). `nil`
     /// hors shell (previews/tests) ⇒ aucun recontrôle.
     @Environment(\.appContainer) private var container
+    /// Unique propriétaire de « Lecture en cours » + commandes écran verrouillé.
+    @StateObject private var nowPlaying = NowPlayingController()
     @StateObject private var volume = SystemVolumeController()
     @ObservedObject private var cast = CastManager.shared
     @State private var wasCasting = false
@@ -133,12 +135,16 @@ struct PlayerView: View {
             } else {
                 coordinator.play(url: request.url, isLive: request.isLive, profile: request.profile)
             }
+            configureNowPlaying()
             scheduleAutoHide()
             if request.isLive { showChannelBadgeTemporarily() }
         }
+        .onChange(of: request) { _ in configureNowPlaying() }   // zapping / épisode suivant sans recréer la vue
+        .onChange(of: nowNext) { _ in nowPlaying.updateSubtitle(request.subtitle ?? nowNext?.now) }
         .onDisappear {
             reportProgress(force: true)
             coordinator.stop()
+            nowPlaying.tearDown()   // après l'arrêt du moteur : efface infos, commandes, session audio
             // Fermeture du lecteur : on arrête le média sur le téléviseur (session gardée).
             if cast.isConnected { cast.stopMedia() }
         }
@@ -159,8 +165,10 @@ struct PlayerView: View {
                 cast.stopMedia()            // consentement révoqué pendant une diffusion Cast
             }
             refreshProgress()
+            nowPlaying.refresh(force: false)   // au plus toutes les 10 s (ou durée enfin connue)
         }
         .onChange(of: coordinator.state) { newState in
+            nowPlaying.refresh(force: true)    // rate 1/0 + temps écoulé à chaque changement d'état
             if newState == .ended { fireEndedOnce() }
         }
         .sheet(isPresented: $showHelp) { helpSheet }
@@ -565,6 +573,11 @@ struct PlayerView: View {
     }
 
     // MARK: - Contrôles : visibilité & lecture
+
+    private func configureNowPlaying() {
+        nowPlaying.configure(coordinator: coordinator, title: request.title,
+                             subtitle: request.subtitle ?? nowNext?.now, isLive: request.isLive, artworkURL: channelLogoURL)
+    }
 
     private func togglePlayPause() {
         if isPlaying { coordinator.pause() } else { coordinator.resume() }
