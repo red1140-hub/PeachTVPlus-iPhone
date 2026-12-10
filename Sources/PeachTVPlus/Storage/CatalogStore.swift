@@ -4,11 +4,27 @@ import GRDB
 /// Accès au cache catalogue (lectures paginées, recherche FTS, favoris/masquées scopés
 /// par `playlistId`, invalidation à la bascule de liste). Un seul écrivain pour `Storage/`.
 ///
-/// ⚠️ API **synchrone** (bloque l'appelant le temps de l'I/O SQLite). Suffisant pour M2 :
-/// il n'y a pas encore d'UI. **M5** déportera les appels hors du main actor (GRDB expose
-/// aussi `try await writer.write {…}`). Voir `docs/PORT-SPEC.md §4`.
-struct CatalogStore {
+/// API **synchrone** (bloque l'appelant le temps de l'I/O SQLite) : ne pas l'appeler telle quelle
+/// depuis le main actor sur un gros catalogue. Les écrans et la synchro passent par
+/// `offMain(_:)` (lecture/écriture exécutées hors du main actor, résultat `Sendable` rendu à
+/// l'appelant). `writer` reste l'UNIQUE connexion partagée (`AppContainer`) : GRDB sérialise
+/// lui-même les accès, ce wrapper n'ouvre aucune seconde connexion.
+/// `@unchecked Sendable` : le seul état est `writer`, une file GRDB thread-safe par conception.
+struct CatalogStore: @unchecked Sendable {
     let writer: DatabaseWriter
+
+    /// Exécute `work` sur une tâche détachée (hors du main actor) et rend son résultat. N'attrape
+    /// aucune erreur : elle remonte à l'appelant (`try await`). Le billet de pagination (génération)
+    /// protège des résultats périmés côté appelant — la lecture elle-même n'est pas annulée.
+    func offMain<T: Sendable>(priority: TaskPriority = .userInitiated,
+                              _ work: @escaping @Sendable (CatalogStore) throws -> T) async throws -> T {
+        let store = self
+        return try await Task.detached(priority: priority) { try work(store) }.value
+    }
+
+    /// Taille d'un lot d'écriture de la synchro : une transaction par lot (pas une de 50 000 lignes),
+    /// ce qui garde le verrou d'écriture court et laisse passer les lectures de l'UI entre deux lots.
+    static let syncBatchSize = 2_000
 
     // MARK: - Écriture du catalogue (upsert par lots, 1 transaction)
 
@@ -18,10 +34,18 @@ struct CatalogStore {
         }
     }
 
-    func saveLiveChannels(_ channels: [LiveChannel]) throws {
-        try writer.write { db in
-            for c in channels { try LiveChannelRecord(c).insert(db, onConflict: .replace) }
+    func saveLiveChannels(_ channels: [LiveChannel], batchSize: Int = CatalogStore.syncBatchSize) throws {
+        for chunk in Self.chunks(channels, size: batchSize) {
+            try writer.write { db in
+                for c in chunk { try LiveChannelRecord(c).insert(db, onConflict: .replace) }
+            }
         }
+    }
+
+    /// Découpe en lots consécutifs (`size` ≥ 1). Vide → aucun lot.
+    static func chunks<T>(_ array: [T], size: Int) -> [ArraySlice<T>] {
+        let n = max(1, size)
+        return stride(from: 0, to: array.count, by: n).map { array[$0..<min($0 + n, array.count)] }
     }
 
     /// Remplace **complètement** le Direct (catégories `live` + chaînes) en UNE transaction —
@@ -37,15 +61,19 @@ struct CatalogStore {
         }
     }
 
-    func saveMovies(_ movies: [Movie]) throws {
-        try writer.write { db in
-            for m in movies { try MovieRecord(m).insert(db, onConflict: .replace) }
+    func saveMovies(_ movies: [Movie], batchSize: Int = CatalogStore.syncBatchSize) throws {
+        for chunk in Self.chunks(movies, size: batchSize) {
+            try writer.write { db in
+                for m in chunk { try MovieRecord(m).insert(db, onConflict: .replace) }
+            }
         }
     }
 
-    func saveSeries(_ series: [Series]) throws {
-        try writer.write { db in
-            for s in series { try SeriesRecord(s).insert(db, onConflict: .replace) }
+    func saveSeries(_ series: [Series], batchSize: Int = CatalogStore.syncBatchSize) throws {
+        for chunk in Self.chunks(series, size: batchSize) {
+            try writer.write { db in
+                for s in chunk { try SeriesRecord(s).insert(db, onConflict: .replace) }
+            }
         }
     }
 
@@ -61,11 +89,13 @@ struct CatalogStore {
         }
     }
 
+    /// Tri `name` puis `rowid` : ordre **total** (noms identiques) → des pages `offset/limit`
+    /// consécutives ne dupliquent ni n'omettent jamais une ligne.
     func liveChannels(categoryId: String? = nil, limit: Int = 100, offset: Int = 0) throws -> [LiveChannel] {
         try writer.read { db in
             var request = LiveChannelRecord.all()
             if let categoryId { request = request.filter(Column("categoryId") == categoryId) }
-            return try request.order(Column("name")).limit(limit, offset: offset).fetchAll(db).map(\.domain)
+            return try request.order(Column("name"), Column.rowID).limit(limit, offset: offset).fetchAll(db).map(\.domain)
         }
     }
 
@@ -92,7 +122,7 @@ struct CatalogStore {
         try writer.read { db in
             var request = MovieRecord.all()
             if let categoryId { request = request.filter(Column("categoryId") == categoryId) }
-            return try request.order(Column("name")).limit(limit, offset: offset).fetchAll(db).map(\.domain)
+            return try request.order(Column("name"), Column.rowID).limit(limit, offset: offset).fetchAll(db).map(\.domain)
         }
     }
 
@@ -100,7 +130,33 @@ struct CatalogStore {
         try writer.read { db in
             var request = SeriesRecord.all()
             if let categoryId { request = request.filter(Column("categoryId") == categoryId) }
-            return try request.order(Column("name")).limit(limit, offset: offset).fetchAll(db).map(\.domain)
+            return try request.order(Column("name"), Column.rowID).limit(limit, offset: offset).fetchAll(db).map(\.domain)
+        }
+    }
+
+    // MARK: - Comptes (compteur « n résultats » des écrans paginés)
+
+    func liveChannelCount(categoryId: String? = nil) throws -> Int {
+        try writer.read { db in
+            var request = LiveChannelRecord.all()
+            if let categoryId { request = request.filter(Column("categoryId") == categoryId) }
+            return try request.fetchCount(db)
+        }
+    }
+
+    func movieCount(categoryId: String? = nil) throws -> Int {
+        try writer.read { db in
+            var request = MovieRecord.all()
+            if let categoryId { request = request.filter(Column("categoryId") == categoryId) }
+            return try request.fetchCount(db)
+        }
+    }
+
+    func seriesCount(categoryId: String? = nil) throws -> Int {
+        try writer.read { db in
+            var request = SeriesRecord.all()
+            if let categoryId { request = request.filter(Column("categoryId") == categoryId) }
+            return try request.fetchCount(db)
         }
     }
 

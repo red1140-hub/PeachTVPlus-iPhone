@@ -3,7 +3,14 @@ import SwiftUI
 @MainActor
 final class LiveViewModel: ObservableObject {
     @Published var categories: [Category] = []
-    @Published var channels: [LiveChannel] = []
+    /// Liste paginée (Xtream : pages de 100 ; M3U : pages de 300), mutée uniquement sur le MainActor ;
+    /// lectures SQL hors du main actor (`CatalogStore.offMain`). Les chaînes masquées sont filtrées à
+    /// l'affichage mais l'offset SQL compte les lignes brutes (voir `PagedList`).
+    @Published private(set) var paged = PagedList<LiveChannel>(pageSize: LiveViewModel.xtreamPageSize)
+    /// Nombre de chaînes de la catégorie (masquées incluses) ; `nil` tant qu'inconnu.
+    @Published private(set) var totalCount: Int?
+    /// La lecture d'une page a échoué (pied de liste : « Réessayer »).
+    @Published private(set) var loadFailed = false
     @Published var selectedCategoryId: String?
     @Published var isLoading = false
     @Published var syncError: String?
@@ -20,6 +27,8 @@ final class LiveViewModel: ObservableObject {
     /// Catégories synthétiques : « Favoris » et « Toutes » (ids sentinelles).
     static let favoritesCategoryId = "__fav__"
     static let allId = "__all__"
+    nonisolated static let xtreamPageSize = 100
+    nonisolated static let m3uPageSize = 300
 
     private let container: AppContainer
     private var hasLoaded = false
@@ -27,15 +36,24 @@ final class LiveViewModel: ObservableObject {
 
     private var playlistId: String? { container.repository.activePlaylist?.id }
 
+    var channels: [LiveChannel] { paged.items }
+    var hasMore: Bool { paged.hasMore }
+    /// Spinner plein écran : synchro ou 1re page en cours, rien à montrer encore.
+    var showsInitialSpinner: Bool { (isLoading || paged.isLoading) && paged.items.isEmpty }
+
+    private func readCategories() async -> [Category] {
+        (try? await container.catalogStore.offMain { try $0.categories(type: .live) }) ?? []
+    }
+
     func loadInitial() async {
         guard !hasLoaded else { return }
         isLoading = true
         defer { isLoading = false }
-        var cats = (try? container.catalogStore.categories(type: .live)) ?? []
+        var cats = await readCategories()
         if cats.isEmpty {
-            await container.catalogSync.sync()
+            await container.catalogSync.sync()          // décodage + écriture hors main actor
             syncError = container.catalogSync.lastError
-            cats = (try? container.catalogStore.categories(type: .live)) ?? []
+            cats = await readCategories()
         }
         categories = cats
         loadFavHidden()
@@ -58,7 +76,7 @@ final class LiveViewModel: ObservableObject {
         defer { isLoading = false }
         await container.catalogSync.sync()
         syncError = container.catalogSync.lastError
-        categories = (try? container.catalogStore.categories(type: .live)) ?? []
+        categories = await readCategories()
         loadFavHidden()
         epgByChannel = [:]
         reloadChannels()
@@ -81,7 +99,23 @@ final class LiveViewModel: ObservableObject {
     }
 
     /// Au retour du lecteur : les favoris/masquées ont pu changer via l'appui long.
-    func refreshState() { loadFavHidden(); reloadChannels() }
+    /// Pas de remise à zéro de la liste (on garderait ni le défilement ni les pages chargées) :
+    /// les masquées sont retirées sur place, « Favoris » est recomposé depuis la mémoire.
+    func refreshState() {
+        loadFavHidden()
+        applyFavoriteAndHiddenChangesInPlace()
+    }
+
+    private func applyFavoriteAndHiddenChangesInPlace() {
+        if isFavoritesSelected {
+            let byId = Dictionary(paged.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let visible = favoriteOrder.compactMap { byId[$0] }.filter { !hiddenIds.contains($0.id) }
+            paged.replaceAll(visible)
+            totalCount = visible.count
+        } else {
+            paged.removeAll { hiddenIds.contains($0.id) }
+        }
+    }
 
     private func loadFavHidden() {
         guard let pid = playlistId else { favoriteIds = []; favoriteOrder = []; hiddenIds = []; return }
@@ -92,23 +126,78 @@ final class LiveViewModel: ObservableObject {
     }
 
     private func reloadChannels() {
-        let source: [LiveChannel]
-        if selectedCategoryId == Self.favoritesCategoryId {
-            // « Favoris » : résolution directe par ids (plus de troncature à 5000 — une
-            // chaîne favorite au-delà n'apparaissait sinon pas sur les gros catalogues).
-            // Ordre = ordre manuel des favoris (et non plus le tri par nom).
-            let byId = Dictionary(
-                ((try? container.catalogStore.liveChannels(ids: favoriteOrder)) ?? []).map { ($0.id, $0) },
-                uniquingKeysWith: { first, _ in first })
-            source = favoriteOrder.compactMap { byId[$0] }
+        // Xtream : pages de 100. M3U : playlists jusqu'à 60 000 chaînes → pages de 300 (tri par
+        // nom conservé ; à valider en recette sur une très grande playlist).
+        paged.reset(pageSize: container.isM3uActive ? Self.m3uPageSize : Self.xtreamPageSize)
+        totalCount = nil
+        loadFailed = false
+        if isFavoritesSelected {
+            if let ticket = paged.beginLoad() { loadFavorites(ticket: ticket) }
         } else {
-            let cid = (selectedCategoryId == Self.allId) ? nil : selectedCategoryId
-            // Xtream : 1000 par catégorie. M3U : playlists jusqu'à 60 000 chaînes → plafond relevé
-            // (tri par nom conservé ; à valider en recette sur une très grande playlist).
-            let limit = container.isM3uActive ? 10_000 : 1000
-            source = (try? container.catalogStore.liveChannels(categoryId: cid, limit: limit)) ?? []
+            loadNextPage()
         }
-        channels = source.filter { !hiddenIds.contains($0.id) }   // on masque les chaînes cachées
+    }
+
+    // MARK: Pagination
+
+    /// Une des dernières chaînes de la liste est apparue → page suivante (si elle existe).
+    func loadMoreIfNeeded(current channel: LiveChannel) {
+        guard paged.shouldLoadMore(whenAppearing: channel.id) else { return }
+        loadNextPage()
+    }
+
+    /// Pied de liste visible / bouton « Réessayer ».
+    func loadNextPageIfPossible() { loadNextPage() }
+
+    private func loadNextPage() {
+        if isFavoritesSelected { return }     // « Favoris » : résolution par ids, d'un coup
+        guard let ticket = paged.beginLoad() else { return }
+        loadFailed = false
+        let store = container.catalogStore
+        let cid: String? = (selectedCategoryId == Self.allId) ? nil : selectedCategoryId
+        let size = paged.pageSize
+        let offset = ticket.offset
+        Task { [self] in
+            do {
+                let result = try await store.offMain { store -> LivePageResult in
+                    let page = try store.liveChannels(categoryId: cid, limit: size, offset: offset)
+                    var total: Int?
+                    if offset == 0 { total = try store.liveChannelCount(categoryId: cid) }
+                    return LivePageResult(channels: page, total: total)
+                }
+                guard let added = paged.finishLoad(ticket, page: result.channels,
+                                                   include: { !hiddenIds.contains($0.id) }) else { return }
+                if let total = result.total { totalCount = total }
+                // Rien d'ajouté (page entière masquée / doublons) → aucun `onAppear` à venir :
+                // on enchaîne (borné par la fin du catalogue : la page courte arrête tout).
+                if added == 0, paged.hasMore { loadNextPage() }
+            } catch {
+                paged.failLoad(ticket)
+                if ticket.generation == paged.generation { loadFailed = true }
+                RedactingLogger.error("Lecture du catalogue (Direct) échouée — \(error)")
+            }
+        }
+    }
+
+    /// « Favoris » : résolution directe par ids (aucune troncature : une chaîne favorite au-delà du
+    /// rang 5000 n'apparaissait sinon pas) ; ordre = ordre manuel des favoris. Hors main actor.
+    private func loadFavorites(ticket: PageTicket) {
+        let store = container.catalogStore
+        let order = favoriteOrder
+        Task { [self] in
+            do {
+                let found = try await store.offMain { try $0.liveChannels(ids: order) }
+                guard ticket.generation == paged.generation else { return }
+                let byId = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let visible = order.compactMap { byId[$0] }.filter { !hiddenIds.contains($0.id) }
+                paged.replaceAll(visible)
+                totalCount = visible.count
+            } catch {
+                paged.failLoad(ticket)
+                if ticket.generation == paged.generation { loadFailed = true }
+                RedactingLogger.error("Lecture des chaînes favorites échouée — \(error)")
+            }
+        }
     }
 
     /// La grille horaire n'existe que si la source a un EPG (Xtream). M3U : liste simple.
@@ -124,7 +213,7 @@ final class LiveViewModel: ObservableObject {
             try? container.catalogStore.addFavorite(playlistId: pid, contentType: .live,
                                                     itemId: c.id, name: c.name, posterURL: c.iconURL)
         }
-        loadFavHidden(); reloadChannels()
+        refreshState()
     }
 
     /// Menu Monter/Descendre : actif uniquement dans la catégorie « Favoris ».
@@ -149,13 +238,13 @@ final class LiveViewModel: ObservableObject {
         } catch {
             reorderFailed = true
         }
-        loadFavHidden(); reloadChannels()
+        refreshState()
     }
 
     func hide(_ c: LiveChannel) {
         guard let pid = playlistId else { return }
         try? container.catalogStore.hide(playlistId: pid, streamId: c.id)
-        loadFavHidden(); reloadChannels()
+        refreshState()
     }
 
     /// Catégories du menu : « Favoris » (si favoris), « Toutes », puis les catégories réelles.
@@ -188,6 +277,12 @@ final class LiveViewModel: ObservableObject {
             ?? cats.first { clean($0.name).contains("quebec") }
             ?? cats.first
     }
+}
+
+/// Page de chaînes lue hors main actor (+ total de la catégorie à la 1re page).
+private struct LivePageResult: Sendable {
+    let channels: [LiveChannel]
+    let total: Int?
 }
 
 /// Identifiable pour présenter le lecteur Direct à partir d'un **index** dans la liste filtrée —
@@ -253,15 +348,26 @@ struct LiveView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if vm.isLoading && vm.channels.isEmpty {
+        if vm.showsInitialSpinner {
             ProgressView("Chargement du catalogue…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if vm.channels.isEmpty {
             emptyState
-        } else if LiveViewModel.showsGuideGrid(isM3uActive: container.isM3uActive) {
-            guideGrid
         } else {
-            plainChannelList
+            VStack(spacing: 0) {
+                // Compteur exact seulement s'il n'y a aucune chaîne masquée (le total SQL les inclut).
+                if let total = vm.totalCount, vm.hiddenIds.isEmpty {
+                    Text(ResultCountLabel.text(total))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14).padding(.vertical, 4)
+                }
+                if LiveViewModel.showsGuideGrid(isM3uActive: container.isM3uActive) {
+                    guideGrid
+                } else {
+                    plainChannelList
+                }
+            }
         }
     }
 
@@ -270,7 +376,8 @@ struct LiveView: View {
     /// M3U n'a pas d'EPG : la grille horaire (canevas 24 h, `fullEpg` toujours vide) n'a aucun sens
     /// et n'afficherait que des lignes vides. Liste simple, tri par nom (déjà fait par le catalogue).
     private var plainChannelList: some View {
-        List(vm.channels) { channel in
+        List {
+            ForEach(vm.channels) { channel in
             Button {
                 if let idx = vm.channels.firstIndex(of: channel) {
                     presentation = LivePresentation(index: idx)
@@ -292,6 +399,11 @@ struct LiveView: View {
             }
             .buttonStyle(.plain)
             .contextMenu { channelMenu(channel) }
+            .onAppear { vm.loadMoreIfNeeded(current: channel) }
+            }
+            // Pied de liste : filet de sécurité du déclenchement par ligne (voir `pagingFooter`).
+            pagingFooter(autoLoad: true)
+                .listRowSeparator(.hidden)
         }
         .listStyle(.plain)
         .refreshable { await vm.refresh() }
@@ -317,17 +429,22 @@ struct LiveView: View {
         let nowX = xPos(Date(), from: start)
         return ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                HStack(alignment: .top, spacing: 0) {
-                    channelColumn
-                    Divider()
-                    ScrollView(.horizontal, showsIndicators: true) {
-                        LazyVStack(spacing: 0) {
-                            ForEach(vm.channels) { channel in
-                                timelineRow(channel, start: start, canvasW: canvasW, nowX: nowX)
-                                Divider().frame(width: canvasW)
+                VStack(spacing: 0) {
+                    HStack(alignment: .top, spacing: 0) {
+                        channelColumn
+                        Divider()
+                        ScrollView(.horizontal, showsIndicators: true) {
+                            LazyVStack(spacing: 0) {
+                                ForEach(vm.channels) { channel in
+                                    timelineRow(channel, start: start, canvasW: canvasW, nowX: nowX)
+                                    Divider().frame(width: canvasW)
+                                }
                             }
                         }
                     }
+                    // Non paresseux : pas d'auto-chargement ici (il partirait dès l'affichage) ;
+                    // le déclenchement vient de l'apparition des dernières lignes.
+                    pagingFooter(autoLoad: false)
                 }
             }
             .refreshable { await vm.refresh() }
@@ -343,6 +460,7 @@ struct LiveView: View {
                 channelCell(channel)
                     .frame(width: columnWidth, height: rowHeight)
                     .background(Color(white: 0.06))
+                    .onAppear { vm.loadMoreIfNeeded(current: channel) }
                 Divider().frame(width: columnWidth)
             }
         }
@@ -447,6 +565,24 @@ struct LiveView: View {
         .frame(width: canvasW, height: rowHeight, alignment: .topLeading)
         .clipped()
         .task(id: channel.id) { await vm.loadEpg(for: channel) }
+        .onAppear { vm.loadMoreIfNeeded(current: channel) }
+    }
+
+    /// Pied de liste : « Réessayer » après un échec de page, sinon spinner tant qu'il reste des pages.
+    /// `autoLoad` : déclenche la page suivante à l'apparition (liste paresseuse seulement).
+    @ViewBuilder private func pagingFooter(autoLoad: Bool) -> some View {
+        if vm.loadFailed {
+            VStack(spacing: 8) {
+                Text("Chargement de la suite impossible.").font(.footnote).foregroundStyle(.secondary)
+                Button("Réessayer") { vm.loadNextPageIfPossible() }
+            }
+            .frame(maxWidth: .infinity).padding()
+        } else if vm.hasMore {
+            ProgressView()
+                .frame(maxWidth: .infinity).padding()
+                .accessibilityLabel("Chargement de la suite")
+                .onAppear { if autoLoad { vm.loadNextPageIfPossible() } }
+        }
     }
 
     /// Position + largeur d'une case selon son heure (nil si hors fenêtre ou bornes inconnues).
@@ -513,7 +649,15 @@ struct LiveView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if let error = vm.syncError {
+        if vm.loadFailed {
+            ContentUnavailableView {
+                Label("Lecture du catalogue impossible", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Le catalogue local n'a pas pu être lu.")
+            } actions: {
+                Button("Réessayer") { vm.loadNextPageIfPossible() }
+            }
+        } else if let error = vm.syncError {
             ContentUnavailableView {
                 Label("Catalogue indisponible", systemImage: "exclamationmark.triangle")
             } description: {

@@ -50,7 +50,7 @@ protocol XtreamAPIProtocol {
     func shortEpg(streamId: String, limit: Int) async throws -> ShortEpgResponseDTO
 }
 
-struct XtreamAPI: XtreamAPIProtocol {
+struct XtreamAPI: XtreamAPIProtocol, @unchecked Sendable {
     let urlFactory: XtreamURLFactory
     let session: URLSession
     var userAgent: String = "PeachTVPlus/0.1 (iOS)"

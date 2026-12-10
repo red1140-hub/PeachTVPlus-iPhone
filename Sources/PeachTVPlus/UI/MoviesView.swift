@@ -3,32 +3,50 @@ import SwiftUI
 @MainActor
 final class MoviesViewModel: ObservableObject {
     @Published var categories: [Category] = []
-    @Published var movies: [Movie] = []
+    /// Liste paginée (page de 100, fusion sans doublon). Mutée **uniquement** sur le MainActor ;
+    /// les lectures SQL se font hors du main actor (`CatalogStore.offMain`).
+    @Published private(set) var paged = PagedList<Movie>(pageSize: MoviesViewModel.pageSize)
     @Published var selectedCategoryId: String? = MoviesViewModel.allId   // défaut = « Tous »
     @Published var isLoading = false
     /// Cause réelle d'un catalogue vide (voir correctif ①), `nil` si tout va bien.
     @Published var syncError: String?
+    /// Nombre total de films de la catégorie (compteur « n résultats »), `nil` tant qu'inconnu.
+    @Published private(set) var totalCount: Int?
+    /// La lecture d'une page a échoué (pied de grille : « Réessayer »).
+    @Published private(set) var loadFailed = false
 
     static let allId = "__all__"
     static let favId = "__fav__"
     static let revoirId = "__revoir__"
+    nonisolated static let pageSize = 100
 
     private let container: AppContainer
     private var hasLoaded = false
+    private var syncStamp: Date?
     init(container: AppContainer) { self.container = container }
 
     private var playlistId: String? { container.repository.activePlaylist?.id }
+
+    var movies: [Movie] { paged.items }
+    var hasMore: Bool { paged.hasMore }
+    /// Spinner plein écran : synchro en cours, ou 1re page en lecture, et rien à montrer encore.
+    var showsInitialSpinner: Bool { (isLoading || paged.isLoading) && paged.items.isEmpty }
+
+    private func readCategories() async -> [Category] {
+        (try? await container.catalogStore.offMain { try $0.categories(type: .vod) }) ?? []
+    }
 
     func loadInitial() async {
         guard !hasLoaded else { return }
         isLoading = true
         defer { isLoading = false }
-        var cats = (try? container.catalogStore.categories(type: .vod)) ?? []
+        var cats = await readCategories()
         if cats.isEmpty, !container.isM3uActive {
-            await container.catalogSync.sync()
+            await container.catalogSync.sync()          // décodage + écriture hors main actor
             syncError = container.catalogSync.lastError
-            cats = (try? container.catalogStore.categories(type: .vod)) ?? []
+            cats = await readCategories()
         }
+        syncStamp = container.catalogSync.lastSyncedAt
         categories = cats
         reload()
         if !cats.isEmpty { hasLoaded = true }
@@ -40,38 +58,118 @@ final class MoviesViewModel: ObservableObject {
         defer { isLoading = false }
         await container.catalogSync.sync()
         syncError = container.catalogSync.lastError
-        categories = (try? container.catalogStore.categories(type: .vod)) ?? []
+        syncStamp = container.catalogSync.lastSyncedAt
+        categories = await readCategories()
         reload()
     }
 
     func select(_ id: String?) { selectedCategoryId = id; reload() }
 
-    /// Au retour (favoris cochés / films visionnés ont pu changer).
-    func reloadState() { reload() }
+    /// Au retour sur l'écran. Une catégorie normale n'a pas changé : on **ne remet pas la liste à
+    /// zéro** (sinon retour de la fiche détail = retour en haut de grille, pages perdues). On ne
+    /// relit que si une synchro a eu lieu ailleurs (Réglages) ou pour Favoris / Revoir.
+    func reloadState() {
+        guard hasLoaded else { return }
+        let stamp = container.catalogSync.lastSyncedAt
+        if stamp != syncStamp {
+            syncStamp = stamp
+            Task { [self] in
+                categories = await readCategories()
+                reload()
+            }
+        } else if Self.isSynthetic(selectedCategoryId) {
+            loadSynthetic(ticket: nil)
+        }
+    }
+
+    // MARK: Pagination
+
+    /// Un des derniers films de la liste est apparu → page suivante (si elle existe).
+    func loadMoreIfNeeded(current movie: Movie) {
+        guard paged.shouldLoadMore(whenAppearing: movie.id) else { return }
+        loadNextPage()
+    }
+
+    /// Pied de grille visible / bouton « Réessayer ».
+    func loadNextPageIfPossible() { loadNextPage() }
+
+    private static func isSynthetic(_ id: String?) -> Bool { id == favId || id == revoirId }
 
     private func reload() {
-        switch selectedCategoryId {
-        case Self.favId:    movies = favoriteMovies()
-        case Self.revoirId: movies = recentlyWatchedMovies()
-        case nil, Self.allId:
-            movies = (try? container.catalogStore.movies(categoryId: nil, limit: 500)) ?? []
-        default:
-            movies = (try? container.catalogStore.movies(categoryId: selectedCategoryId, limit: 500)) ?? []
+        paged.reset()                 // invalide toute lecture en vol (génération)
+        totalCount = nil
+        loadFailed = false
+        if Self.isSynthetic(selectedCategoryId) {
+            if let ticket = paged.beginLoad() { loadSynthetic(ticket: ticket) }
+        } else {
+            loadNextPage()
+        }
+    }
+
+    private func loadNextPage() {
+        if Self.isSynthetic(selectedCategoryId) { return }   // liste complète d'un coup, pas de page 2
+        guard let ticket = paged.beginLoad() else { return }
+        loadFailed = false
+        let store = container.catalogStore
+        let category: String? = (selectedCategoryId == Self.allId) ? nil : selectedCategoryId
+        let size = paged.pageSize
+        Task { [self] in
+            do {
+                let offset = ticket.offset
+                let result = try await store.offMain { store -> MoviePageResult in
+                    let page = try store.movies(categoryId: category, limit: size, offset: offset)
+                    var total: Int?
+                    if offset == 0 { total = try store.movieCount(categoryId: category) }
+                    return MoviePageResult(movies: page, total: total)
+                }
+                guard let added = paged.finishLoad(ticket, page: result.movies) else { return }   // périmé
+                if let total = result.total { totalCount = total }
+                // Page entièrement en doublon : rien de neuf à l'écran donc aucun `onAppear` à
+                // venir → on enchaîne (borné par la fin du catalogue : la page courte arrête tout).
+                if added == 0, paged.hasMore { loadNextPage() }
+            } catch {
+                paged.failLoad(ticket)
+                if ticket.generation == paged.generation { loadFailed = true }
+                RedactingLogger.error("Lecture du catalogue (films) échouée — \(error)")
+            }
+        }
+    }
+
+    /// Favoris / Revoir : liste complète construite hors main. `ticket == nil` = rafraîchissement
+    /// discret au retour d'écran (aucune remise à zéro visible).
+    private func loadSynthetic(ticket: PageTicket?) {
+        let store = container.catalogStore
+        let wantsFavorites = (selectedCategoryId == Self.favId)
+        let pid = playlistId
+        let generation = paged.generation
+        Task { [self] in
+            do {
+                let items = try await store.offMain { store -> [Movie] in
+                    if wantsFavorites { return try Self.favoriteMovies(store, playlistId: pid) }
+                    return try Self.recentlyWatchedMovies(store)
+                }
+                guard generation == paged.generation else { return }
+                paged.replaceAll(items)
+                totalCount = items.count
+            } catch {
+                if let ticket { paged.failLoad(ticket) }
+                if generation == paged.generation { loadFailed = ticket != nil }
+                RedactingLogger.error("Lecture du catalogue (films, favoris/revoir) échouée — \(error)")
+            }
         }
     }
 
     /// Films cochés **Favoris** (reconstitués depuis la table favoris, scopée à la liste active).
-    private func favoriteMovies() -> [Movie] {
+    nonisolated private static func favoriteMovies(_ store: CatalogStore, playlistId: String?) throws -> [Movie] {
         guard let pid = playlistId else { return [] }
-        let favs = (try? container.catalogStore.favorites(playlistId: pid, contentType: .vod)) ?? []
+        let favs = try store.favorites(playlistId: pid, contentType: .vod)
         return favs.map { Movie(id: $0.itemId, name: $0.name ?? $0.itemId, posterURL: $0.posterURL,
                                 categoryId: nil, containerExtension: nil, rating: nil) }
     }
 
     /// Films **visionnés**, du plus récent au plus ancien (positions de lecture VOD).
-    private func recentlyWatchedMovies() -> [Movie] {
-        let positions = (try? container.catalogStore.recentPositions(limit: 50)) ?? []
-        return positions
+    nonisolated private static func recentlyWatchedMovies(_ store: CatalogStore) throws -> [Movie] {
+        try store.recentPositions(limit: 50)
             .filter { $0.contentType == ContentType.vod.rawValue }
             .map { pos in
                 let id = pos.contentKey.hasPrefix("movie:") ? String(pos.contentKey.dropFirst(6)) : pos.contentKey
@@ -99,6 +197,12 @@ final class MoviesViewModel: ObservableObject {
         default:                return categories.first { $0.id == selectedCategoryId }?.name ?? "Catégorie"
         }
     }
+}
+
+/// Page de films lue hors main actor (+ total de la catégorie à la 1re page).
+private struct MoviePageResult: Sendable {
+    let movies: [Movie]
+    let total: Int?
 }
 
 /// Écran **Films** : grille adaptative de pochettes, filtre par catégorie (défaut « À l'affiche »),
@@ -136,7 +240,7 @@ struct MoviesView: View {
             ContentUnavailableView("Direct seulement",
                                    systemImage: "film",
                                    description: Text("Cette liste M3U ne contient que des chaînes Direct."))
-        } else if vm.isLoading && vm.movies.isEmpty {
+        } else if vm.showsInitialSpinner {
             ProgressView("Chargement du catalogue…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if vm.movies.isEmpty {
@@ -148,24 +252,59 @@ struct MoviesView: View {
 
     private var grid: some View {
         ScrollView {
-            LazyVGrid(columns: PosterGrid.columns, spacing: 14) {
-                ForEach(vm.movies) { movie in
-                    NavigationLink {
-                        MovieDetailView(movie: movie, container: container)
-                    } label: {
-                        PosterCard(title: movie.name, posterURL: movie.posterURL, rating: movie.rating)
-                    }
-                    .buttonStyle(.plain)
+            LazyVStack(spacing: 0) {
+                if let total = vm.totalCount {
+                    Text(ResultCountLabel.text(total))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14).padding(.top, 6)
                 }
+                LazyVGrid(columns: PosterGrid.columns, spacing: 14) {
+                    ForEach(vm.movies) { movie in
+                        NavigationLink {
+                            MovieDetailView(movie: movie, container: container)
+                        } label: {
+                            PosterCard(title: movie.name, posterURL: movie.posterURL, rating: movie.rating)
+                        }
+                        .buttonStyle(.plain)
+                        .onAppear { vm.loadMoreIfNeeded(current: movie) }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                pagingFooter
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
         }
         .refreshable { await vm.refresh() }
     }
 
+    /// Pied de grille : spinner « page suivante » (filet de sécurité du déclenchement par item) ou,
+    /// après un échec, message + « Réessayer ».
+    @ViewBuilder private var pagingFooter: some View {
+        if vm.loadFailed {
+            VStack(spacing: 8) {
+                Text("Chargement de la suite impossible.").font(.footnote).foregroundStyle(.secondary)
+                Button("Réessayer") { vm.loadNextPageIfPossible() }
+            }
+            .frame(maxWidth: .infinity).padding()
+        } else if vm.hasMore {
+            ProgressView()
+                .frame(maxWidth: .infinity).padding()
+                .accessibilityLabel("Chargement de la suite")
+                .onAppear { vm.loadNextPageIfPossible() }
+        }
+    }
+
     @ViewBuilder private var emptyState: some View {
-        if let error = vm.syncError {
+        if vm.loadFailed {
+            ContentUnavailableView {
+                Label("Lecture du catalogue impossible", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Le catalogue local n'a pas pu être lu.")
+            } actions: {
+                Button("Réessayer") { vm.loadNextPageIfPossible() }
+            }
+        } else if let error = vm.syncError {
             ContentUnavailableView {
                 Label("Catalogue indisponible", systemImage: "exclamationmark.triangle")
             } description: {

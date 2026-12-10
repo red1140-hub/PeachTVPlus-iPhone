@@ -6,6 +6,10 @@ import Foundation
 ///
 /// Anti-données-fantômes : on capture `playlistEpoch` avant les fetchs et on **abandonne**
 /// l'écriture si la liste active a changé entre-temps. Voir `docs/PORT-SPEC.md §4`.
+///
+/// Concurrence : la classe est `@MainActor` (état publié), mais réseau, décodage, mapping et
+/// écriture GRDB s'exécutent dans des tâches **détachées** ; seuls des types `Sendable` (modèles de
+/// domaine, `XtreamAPI`, `CatalogStore`) les traversent, et l'état publié ne change que sur le main actor.
 @MainActor
 final class CatalogSyncService: ObservableObject {
 
@@ -43,31 +47,78 @@ final class CatalogSyncService: ObservableObject {
         }
 
         do {
-            // Appels séquentiels (repository est @MainActor ; on reste sur le main actor).
+            // Réseau + décodage JSON + mapping : **hors du main actor** (tâche détachée). Seul le
+            // client `XtreamAPI` (struct valeur, `Sendable`) est capturé sur le main actor ; il
+            // renvoie des modèles de domaine `Sendable`. Appels séquentiels (ménage le serveur).
             // Toute erreur réseau/HTTP/décodage **remonte ici** au lieu de devenir une liste
             // vide : sans ça, l'UI affichait « Aucune chaîne » sans jamais montrer la cause.
-            let liveCats = try await repository.liveCategories()
-            let vodCats = try await repository.vodCategories()
-            let seriesCats = try await repository.seriesCategories()
-            let channels = try await repository.liveChannels(categoryId: nil)
-            let films = try await repository.movies(categoryId: nil)
-            let shows = try await repository.seriesList(categoryId: nil)
+            let api = repository.currentAPI()
+            let payload = try await Task.detached(priority: .utility) {
+                try await Self.fetchPayload(api: api)
+            }.value
 
             // La source a changé pendant les fetchs → ces données sont périmées, on jette.
             guard epoch == repository.playlistEpoch else { return }
 
-            // On n'écrit le cache **que sur succès complet** : on n'écrase jamais un cache
-            // utile par des listes vides issues d'une panne.
-            try catalog.saveCategories(liveCats + vodCats + seriesCats)
-            try catalog.saveLiveChannels(channels)
-            try catalog.saveMovies(films)
-            try catalog.saveSeries(shows)
+            // On n'écrit le cache **que sur succès complet** du téléchargement : on n'écrase
+            // jamais un cache utile par des listes vides issues d'une panne. Écriture par lots,
+            // hors du main actor, sur l'unique writer GRDB partagé.
+            let store = catalog
+            try await Task.detached(priority: .utility) {
+                try Self.write(payload, to: store)
+            }.value
+
+            // Source changée PENDANT l'écriture : on vient d'écrire des données fantômes → purge.
+            guard epoch == repository.playlistEpoch else {
+                await discardGhostData()
+                return
+            }
             lastSyncedAt = Date()
             lastError = nil
         } catch {
             lastError = Self.describe(error)
             RedactingLogger.error("Synchronisation du catalogue échouée — \(error)")
         }
+    }
+
+    /// Résultat complet d'un téléchargement Xtream, déjà mappé en modèles de domaine.
+    private struct Payload: Sendable {
+        var categories: [Category] = []
+        var channels: [LiveChannel] = []
+        var movies: [Movie] = []
+        var series: [Series] = []
+    }
+
+    /// Réseau + décodage + mapping, **sans état du main actor** (d'où `nonisolated`).
+    /// `api == nil` (aucune liste Xtream active) → charge utile vide, comme avant.
+    nonisolated private static func fetchPayload(api: XtreamAPI?) async throws -> Payload {
+        guard let api else { return Payload() }
+        var out = Payload()
+        let liveCats = XtreamMapping.categories(from: try await api.liveCategories(), type: .live)
+        let vodCats = XtreamMapping.categories(from: try await api.vodCategories(), type: .vod)
+        let seriesCats = XtreamMapping.categories(from: try await api.seriesCategories(), type: .series)
+        out.categories = liveCats + vodCats + seriesCats
+        out.channels = XtreamMapping.liveChannels(from: try await api.liveStreams(categoryId: nil))
+        out.movies = XtreamMapping.movies(from: try await api.movies(categoryId: nil))
+        out.series = XtreamMapping.seriesList(from: try await api.seriesList(categoryId: nil))
+        return out
+    }
+
+    /// Écriture par lots (une transaction / `CatalogStore.syncBatchSize` lignes). Les **catégories
+    /// en dernier** : tant que la synchro n'est pas allée au bout, `categories(type:)` reste vide
+    /// et l'écran relance la synchro (un kill en plein milieu ne laisse pas un catalogue tronqué
+    /// qui paraîtrait complet).
+    nonisolated private static func write(_ payload: Payload, to store: CatalogStore) throws {
+        try store.saveLiveChannels(payload.channels)
+        try store.saveMovies(payload.movies)
+        try store.saveSeries(payload.series)
+        try store.saveCategories(payload.categories)
+    }
+
+    /// Purge hors main des données écrites pour une source qui n'est plus active.
+    private func discardGhostData() async {
+        do { try await catalog.offMain(priority: .utility) { try $0.clearCatalog() } }
+        catch { RedactingLogger.error("Purge des données périmées échouée — \(error)") }
     }
 
     /// Synchro d'une liste M3U : télécharge (force : pull-to-refresh / 1er chargement), puis
@@ -80,7 +131,12 @@ final class CatalogSyncService: ObservableObject {
         do {
             guard let result = try await m3u.refresh(force: true) else { lastError = nil; return }
             guard epoch == repository.playlistEpoch else { return }
-            try catalog.replaceLive(categories: result.categories, channels: result.channels)
+            // Écriture (1 transaction : suppression + insertion) hors du main actor.
+            let categories = result.categories, channels = result.channels
+            try await catalog.offMain(priority: .utility) {
+                try $0.replaceLive(categories: categories, channels: channels)
+            }
+            guard epoch == repository.playlistEpoch else { await discardGhostData(); return }
             lastSyncedAt = Date()
             lastError = nil
         } catch let error as M3uError {

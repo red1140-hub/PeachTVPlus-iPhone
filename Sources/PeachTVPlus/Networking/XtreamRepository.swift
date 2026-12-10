@@ -253,7 +253,9 @@ final class XtreamRepository {
 
     // MARK: - Catalogue (M1 : fetch direct, tolérant ; cache GRDB = M2)
 
-    private func currentAPI() -> XtreamAPI? {
+    /// Client réseau de la liste Xtream active (`nil` si aucune / M3U). Interne : la synchro du
+    /// catalogue le capture sur le main actor puis l'utilise **hors** du main actor (struct valeur).
+    func currentAPI() -> XtreamAPI? {
         guard let credentials = activeCredentials else { return nil }
         return XtreamAPI(urlFactory: XtreamURLFactory(credentials: credentials), session: session)
     }
