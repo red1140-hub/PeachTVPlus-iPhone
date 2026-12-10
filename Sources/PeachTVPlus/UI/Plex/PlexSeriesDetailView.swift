@@ -71,6 +71,8 @@ final class PlexSeriesDetailViewModel: ObservableObject {
     @Published private(set) var seasons: [PlexSeason] = []
     /// Numéro (`index`) de la saison affichée ; changer via `selectSeason(_:)` (charge ses épisodes).
     @Published private(set) var selectedSeason: Int = 0
+    /// La première « vraie » saison n'est auto-sélectionnée qu'une fois : un `reload` ne réécrase pas le choix.
+    private var didAutoSelectSeason = false
     @Published private(set) var episodes: [PlexEpisode] = []
     /// Distribution (meilleur effort : un échec laisse la liste vide, sans message).
     @Published private(set) var cast: [PlexPerson] = []
@@ -147,7 +149,11 @@ final class PlexSeriesDetailViewModel: ObservableObject {
             }
             phase = .loaded
             cast = ((try? await source.seriesCast(ratingKey: item.ratingKey)) ?? []).uniqueByTagKey
-            if currentSeason == nil {
+            if !didAutoSelectSeason {
+                didAutoSelectSeason = true
+                // Défaut = première « vraie » saison (saute les « spéciaux » d'index 0) ; `seasons` est
+                // non vide ici (garde plus haut). `currentSeason` peut être non nil par défaut (selectedSeason
+                // == 0 coïncide avec une saison « spéciaux »), d'où un drapeau plutôt qu'un test de nullité.
                 selectedSeason = (seasons.first { $0.index > 0 } ?? seasons[0]).index
             }
             await loadEpisodes()
