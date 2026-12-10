@@ -44,19 +44,25 @@ enum PlexDownloadSource {
     static func maskedURL(for downloadURL: URL) -> String { PlexURLBuilder.mask(downloadURL) }
 
     /// Réinjecte `X-Plex-Token`. `nil` si jeton absent/vide, URL illisible, schéma non http(s) ou —
-    /// quand `server` est fourni — si l'hôte/port ne correspondent pas au serveur (garde-fou d'hôte :
-    /// le jeton ne part jamais vers un autre serveur).
+    /// quand `server` est fourni — si schéma + hôte + port ne correspondent à AUCUN point d'accès connu du
+    /// serveur : son adresse courante OU l'une de ses `connections` (l'adresse peut changer direct ↔ relais
+    /// entre l'enfilage et la reprise). Garde-fou d'hôte : le jeton ne part JAMAIS vers un hôte hors de cette
+    /// liste, ni en downgrade https → http (le schéma fait partie de la clé).
     static func resolve(record: DownloadRecord, token: String?, server: PlexServer? = nil) -> URL? {
         guard let token, !token.isEmpty else { return nil }
         if let server {
-            guard let masked = URLComponents(string: record.maskedURL),
-                  let expected = URLComponents(url: server.address, resolvingAgainstBaseURL: false),
-                  let host = masked.host, let expectedHost = expected.host,
-                  host.caseInsensitiveCompare(expectedHost) == .orderedSame,
-                  (masked.scheme ?? "").lowercased() == (expected.scheme ?? "").lowercased(),
-                  effectivePort(masked) == effectivePort(expected) else { return nil }
+            guard let masked = URL(string: record.maskedURL),
+                  let key = PlexConnection.endpointKey(masked),
+                  allowedEndpointKeys(for: server).contains(key) else { return nil }
         }
         return PlexURLBuilder.reinject(record.maskedURL, token: token)
+    }
+
+    /// Points d'accès autorisés pour recevoir le jeton : adresse courante + `connections`.
+    static func allowedEndpointKeys(for server: PlexServer) -> Set<String> {
+        var keys = Set(server.connections.compactMap { PlexConnection.endpointKey($0.url) })
+        if let current = PlexConnection.endpointKey(server.address) { keys.insert(current) }
+        return keys
     }
 
     /// Direct-play seulement : on télécharge le fichier source tel quel (`download=1`, pas de
@@ -65,14 +71,6 @@ enum PlexDownloadSource {
         part.key.hasPrefix("/") && part.key.count > 1
     }
 
-    private static func effectivePort(_ c: URLComponents) -> Int? {
-        if let p = c.port { return p }
-        switch (c.scheme ?? "").lowercased() {
-        case "https": return 443
-        case "http":  return 80
-        default:      return nil
-        }
-    }
 }
 
 /// Résolveur Plex pour `DownloadManager` : retrouve serveur + jeton (Keychain) par `serverId`.

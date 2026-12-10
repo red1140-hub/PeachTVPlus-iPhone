@@ -71,7 +71,7 @@ final class AppContainer: ObservableObject {
         self.repository = repo
         self.m3u = m3uSource
         self.catalogSync = CatalogSyncService(repository: repo, catalog: catalog, m3u: m3uSource)
-        let accessModel = PlexActiveAccessModel(resolve: {
+        let accessModel = PlexActiveAccessModel(settler: .live(store: plexStore, consent: consent), resolve: {
             PlexActiveAccessFactory.make(store: plexStore, consent: consent)
         })
         self.plexAccess = accessModel

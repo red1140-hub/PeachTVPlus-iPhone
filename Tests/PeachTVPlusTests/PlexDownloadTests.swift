@@ -83,6 +83,52 @@ final class PlexDownloadTests: XCTestCase {
         XCTAssertNil(PlexDownloadSource.resolve(record: rec, token: "TKN", server: downgraded))
     }
 
+    // MARK: Garde-fou d'hôte élargi aux connexions (D4b)
+
+    private func relayConn() -> PlexConnection {
+        PlexConnection(url: URL(string: "https://relay.plex.example:443")!, isLocal: false, isRelay: true)
+    }
+
+    func testResumeAfterAddressChangeToAnotherKnownConnectionIsAccepted() {
+        // Enfilé quand l'adresse courante était le direct ; la reprise a lieu alors que l'adresse est devenue le relais.
+        let rec = record(masked: plexMasked, playlistId: "plex:srv1")
+        let direct = PlexConnection(url: server.address, isLocal: true, isRelay: false)
+        let switched = PlexServer(id: "srv1", name: "Salon", address: relayConn().url, isLocal: false,
+                                  connections: [relayConn(), direct])
+        let url = PlexDownloadSource.resolve(record: rec, token: "TKN", server: switched)
+        XCTAssertEqual(url?.host, server.address.host)
+        XCTAssertEqual(url?.path, "/library/parts/42/file.mkv")
+    }
+
+    func testForeignHostIsRefusedEvenWithConnectionsList() {
+        let rec = record(masked: plexMasked, playlistId: "plex:srv1")
+        let other = PlexServer(id: "srv1", name: "X", address: relayConn().url, isLocal: false,
+                               connections: [relayConn(),
+                                             PlexConnection(url: URL(string: "https://autre.example:32400")!,
+                                                            isLocal: false, isRelay: false)])
+        XCTAssertNil(PlexDownloadSource.resolve(record: rec, token: "TKN", server: other))
+    }
+
+    func testTokenNeverGoesToHostOutsideConnections() {
+        // Enregistrement forgé vers un hôte étranger : refusé quel que soit le serveur, jamais de jeton.
+        let evil = record(masked: "https://evil.example.com:32400/library/parts/42/file.mkv?download=1",
+                          playlistId: "plex:srv1")
+        let known = PlexServer(id: "srv1", name: "Salon", address: server.address, isLocal: true,
+                               connections: [PlexConnection(url: server.address, isLocal: true, isRelay: false), relayConn()])
+        XCTAssertNil(PlexDownloadSource.resolve(record: evil, token: "TKN", server: known))
+        let resolver = PlexDownloadResolver(serverLookup: { _ in known }, tokenLookup: { _ in "TKN" })
+        XCTAssertNil(resolver.resolve(evil))
+    }
+
+    func testConnectionListDoesNotAllowSchemeDowngrade() {
+        let rec = record(masked: plexMasked, playlistId: "plex:srv1")   // https://…plex.direct:32400
+        let httpOnly = PlexServer(id: "srv1", name: "X",
+                                  address: URL(string: "http://192-168-1-5.abc123.plex.direct:32400")!, isLocal: true,
+                                  connections: [PlexConnection(url: URL(string: "http://192-168-1-5.abc123.plex.direct:32400")!,
+                                                               isLocal: true, isRelay: false)])
+        XCTAssertNil(PlexDownloadSource.resolve(record: rec, token: "TKN", server: httpOnly))
+    }
+
     func testPlexResolveRejectsNonHttpScheme() {
         let rec = record(masked: "file:///etc/passwd", playlistId: "plex:srv1")
         XCTAssertNil(PlexDownloadSource.resolve(record: rec, token: "TKN"))

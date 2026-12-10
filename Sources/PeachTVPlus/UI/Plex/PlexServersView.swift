@@ -49,13 +49,23 @@ protocol PlexServerCleanup: AnyObject {
 extension AppContainer: PlexServerCleanup {}
 
 enum PlexReachability: Equatable {
-    case online, offline, checking
+    case online         // en ligne, connexion directe (ou serveur manuel)
+    case relay          // en ligne par le relais Plex (débit limité)
+    case offline, checking
 }
 
 struct PlexServerRow: Identifiable, Equatable {
     let server: PlexServer
     var status: PlexReachability = .checking
+    /// Cause de l'échec (serveur découvert dont la résolution a échoué) ; `nil` pour un serveur manuel.
+    var issue: PlexConnectionIssue?
     var id: String { server.id }
+}
+
+/// Issue du test d'un serveur (interne à `refreshStatus`).
+private enum PlexStatusProbe: Sendable {
+    case reachable(relay: Bool, addressChanged: Bool)
+    case unreachable(PlexConnectionIssue?)
 }
 
 enum PlexLibrariesPhase: Equatable {
@@ -80,6 +90,8 @@ final class PlexServersViewModel: ObservableObject {
     private let center: NotificationCenter
     private var consent: CleartextConsent?
     private var cleanup: PlexServerCleanup?
+    /// Résolution de connexion (serveurs découverts). `nil` ⇒ simple ping, comme avant D4b.
+    private let settler: PlexConnectionSettler?
 
     /// Branche (une fois) le consentement HTTP et la purge des téléchargements, fournis par la vue
     /// depuis `AppContainer` (inchangé pour les tests qui n'en ont pas besoin).
@@ -88,10 +100,12 @@ final class PlexServersViewModel: ObservableObject {
         if cleanup == nil { cleanup = downloads }
     }
 
-    init(store: PlexCredentialStore?, backend: PlexServerBackend, center: NotificationCenter = .default) {
+    init(store: PlexCredentialStore?, backend: PlexServerBackend, center: NotificationCenter = .default,
+         settler: PlexConnectionSettler? = nil) {
         self.store = store
         self.backend = backend
         self.center = center
+        self.settler = settler
         syncFromStore()
     }
 
@@ -124,8 +138,10 @@ final class PlexServersViewModel: ObservableObject {
         // Loi 25 : consentement HTTP de l'hôte (si plus aucun autre serveur ne le partage), téléchargements
         // `plex:<id>` (fichiers compris) et images en mémoire du serveur retiré.
         if let removed {
-            if !PlexDataPurge.hostIsShared(removed.address.host, amongRemaining: servers.map(\.server)),
-               let host = removed.address.host {
+            // Tous les hôtes du serveur (adresse + connexions http persistées), sauf ceux encore partagés.
+            let remaining = servers.map(\.server)
+            for host in PlexDataPurge.hosts(of: removed)
+            where !PlexDataPurge.hostIsShared(host, amongRemaining: remaining) {
                 consent?.revoke(host: host)
             }
             cleanup?.removePlexDownloads(serverId: id)
@@ -137,29 +153,56 @@ final class PlexServersViewModel: ObservableObject {
         }
     }
 
-    /// Teste tous les serveurs en parallèle (ping). Jeton absent = hors ligne.
+    /// Teste tous les serveurs en parallèle. Serveur **découvert** (`connections` non vide) : résolution de la
+    /// meilleure connexion (persistée) → « en ligne (direct) » / « en ligne (relais) » / « hors ligne » + cause.
+    /// Serveur **manuel** (1 adresse) : simple ping, comme avant. Jeton absent = hors ligne. Si l'adresse du
+    /// serveur ACTIF change, `plexActiveServerDidChange` est posté (le modèle d'accès reconstruit, `epoch++`).
     func refreshStatus() async {
         guard let store else { return }
+        let previous = servers
         servers = servers.map { PlexServerRow(server: $0.server, status: .checking) }
         let backend = self.backend
+        let settler = self.settler
         let targets = servers.map { ($0.server, store.token(for: $0.id)) }
-        let results = await withTaskGroup(of: (String, Bool).self) { group -> [String: Bool] in
+        let results = await withTaskGroup(of: (String, PlexStatusProbe).self) { group -> [String: PlexStatusProbe] in
             for (server, token) in targets {
                 group.addTask {
-                    if let token {
-                        let ok = await backend.ping(server: server, token: token)
-                        return (server.id, ok)
+                    guard let token else { return (server.id, .unreachable(nil)) }
+                    if let settler, !server.connections.isEmpty {
+                        switch await settler.settle(server: server, token: token) {
+                        case .some(.resolved(let connection, let changed)):
+                            return (server.id, .reachable(relay: connection.isRelay, addressChanged: changed))
+                        case .some(.issue(let issue)):
+                            return (server.id, .unreachable(issue))
+                        case .none:
+                            return (server.id, .unreachable(nil))
+                        }
                     }
-                    return (server.id, false)
+                    let ok = await backend.ping(server: server, token: token)
+                    return (server.id, ok ? .reachable(relay: false, addressChanged: false) : .unreachable(nil))
                 }
             }
-            var out: [String: Bool] = [:]
-            for await (id, ok) in group { out[id] = ok }
+            var out: [String: PlexStatusProbe] = [:]
+            for await (id, probe) in group { out[id] = probe }
             return out
         }
-        servers = servers.map {
-            PlexServerRow(server: $0.server, status: (results[$0.id] ?? false) ? .online : .offline)
+        if Task.isCancelled {           // résultats sans valeur (annulés) : on garde les statuts précédents
+            servers = previous
+            return
         }
+        syncFromStore()                 // adresses éventuellement mises à jour par la résolution
+        var activeChanged = false
+        servers = servers.map { row -> PlexServerRow in
+            guard let probe = results[row.id] else { return row }
+            switch probe {
+            case .reachable(let relay, let changed):
+                if changed && row.id == activeServerId { activeChanged = true }
+                return PlexServerRow(server: row.server, status: relay ? .relay : .online, issue: nil)
+            case .unreachable(let issue):
+                return PlexServerRow(server: row.server, status: .offline, issue: issue)
+            }
+        }
+        if activeChanged { center.post(name: .plexActiveServerDidChange, object: nil) }
     }
 
     func loadLibraries() async {
@@ -216,7 +259,9 @@ struct PlexServersView: View {
     /// Les appelants de prod passent `container.plexStore` ; `store == nil` = doublure/preview.
     init(store: PlexCredentialStore? = nil, backend: PlexServerBackend = LivePlexServerBackend()) {
         self.store = store
-        _vm = StateObject(wrappedValue: PlexServersViewModel(store: store, backend: backend))
+        _vm = StateObject(wrappedValue: PlexServersViewModel(
+            store: store, backend: backend,
+            settler: store.map { PlexConnectionSettler.live(store: $0) }))
     }
 
     var body: some View {
@@ -272,6 +317,7 @@ struct PlexServersView: View {
             }
             ForEach(vm.servers) { row in
                 serverRow(row)
+                if row.status == .offline { offlineActions(row) }
             }
             if let store {
                 NavigationLink {
@@ -306,6 +352,17 @@ struct PlexServersView: View {
                     Text(row.server.isLocal ? "Local" : "Distant")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let label = Self.statusLabel(row.status) {
+                        Text(label)
+                            .font(.caption)
+                            .foregroundStyle(row.status == .offline ? Color.red : Color.secondary)
+                    }
+                    if let issue = row.issue {
+                        Text(verbatim: issue.message)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer()
                 statusDot(row.status)
@@ -328,6 +385,16 @@ struct PlexServersView: View {
         .accessibilityHint(isActive ? "" : String(localized: "Active ce serveur"))
     }
 
+    /// Libellé d'état (aussi lu par VoiceOver, la ligne étant combinée). `nil` pendant la vérification.
+    static func statusLabel(_ status: PlexReachability) -> String? {
+        switch status {
+        case .checking: return nil
+        case .online:   return String(localized: "En ligne (direct)")
+        case .relay:    return String(localized: "En ligne (relais — débit limité)")
+        case .offline:  return String(localized: "Hors ligne")
+        }
+    }
+
     @ViewBuilder
     private func statusDot(_ status: PlexReachability) -> some View {
         switch status {
@@ -335,10 +402,43 @@ struct PlexServersView: View {
             ProgressView().controlSize(.small)
         case .online:
             Image(systemName: "circle.fill").foregroundStyle(.green).font(.caption)
-                .accessibilityLabel(Text("En ligne"))
+                .accessibilityHidden(true)
+        case .relay:
+            Image(systemName: "circle.fill").foregroundStyle(.orange).font(.caption)
+                .accessibilityHidden(true)
         case .offline:
             Image(systemName: "circle.fill").foregroundStyle(.red).font(.caption)
-                .accessibilityLabel(Text("Hors ligne"))
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Actions d'un serveur hors ligne : « Corriger le jeton » / « Reconnecter » (formulaire de connexion en
+    /// reconnexion) et « Réessayer » (sauf jeton invalide, qui ne se corrige pas en réessayant).
+    @ViewBuilder
+    private func offlineActions(_ row: PlexServerRow) -> some View {
+        if let store {
+            NavigationLink {
+                PlexConnectView(store: store, reconnecting: row.server)
+            } label: {
+                Label {
+                    if row.issue?.offersTokenFix == true {
+                        Text("Corriger le jeton")
+                    } else {
+                        Text("Reconnecter")
+                    }
+                } icon: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                }
+                .foregroundStyle(Theme.accent)
+            }
+        }
+        if row.issue?.offersTokenFix != true {
+            Button {
+                Task { await vm.refreshStatus() }
+            } label: {
+                Label("Réessayer", systemImage: "arrow.clockwise")
+                    .foregroundStyle(Theme.accent)
+            }
         }
     }
 

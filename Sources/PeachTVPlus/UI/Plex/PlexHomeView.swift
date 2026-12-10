@@ -28,6 +28,9 @@ final class PlexHomeViewModel: ObservableObject {
     /// `nil` = aucun serveur Plex actif (état `.noServer`).
     private var source: PlexHomeSource?
     private var generation = 0          // invalide les réponses périmées (changement de serveur actif)
+    /// Échec de transport (serveur injoignable à l'adresse courante) : la vue relance une résolution de
+    /// connexion. Le modèle d'accès limite à un repli par fenêtre (pas de boucle).
+    var onTransportFailure: (() -> Void)?
 
     init(source: PlexHomeSource?) {
         self.source = source
@@ -84,6 +87,7 @@ final class PlexHomeViewModel: ObservableObject {
             guard gen == generation else { return }
             hubs = []
             phase = .error(error.frenchMessage)
+            if case .transport = error { onTransportFailure?() }     // repli de connexion (un seul, côté modèle)
         } catch {
             guard gen == generation else { return }
             hubs = []
@@ -122,7 +126,14 @@ struct PlexHomeView: View {
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task { await vm.load() }
+        .task {
+            let model = plexAccess
+            vm.onTransportFailure = { Task { await model.resolveAfterTransportFailure() } }
+            await vm.load()
+        }
+        // Ouverture de l'onglet Plex : résolution de connexion asynchrone, en parallèle du chargement
+        // (sans effet pour un serveur manuel ; si l'adresse change, `epoch` recharge l'accueil).
+        .task { await plexAccess.resolveActive() }
         // Serveur actif changé (bascule, retrait, ajout/reconnexion) : on garde la pile de navigation
         // (l'écran « Serveurs » poussé reste ouvert) et on recharge l'accueil sur la nouvelle source.
         .onChange(of: plexAccess.epoch) { _ in

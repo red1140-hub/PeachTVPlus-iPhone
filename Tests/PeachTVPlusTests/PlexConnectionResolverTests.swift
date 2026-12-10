@@ -139,6 +139,27 @@ final class PlexConnectionPlanTests: XCTestCase {
         XCTAssertEqual(p.record(.success, forCandidate: 99, at: 0.3), .resolved(direct))
     }
 
+    func testIdentityMismatchOnlyGivesDedicatedResolution() {
+        var p = plan([direct, relay])
+        _ = p.start()
+        _ = p.record(.failure(.identityMismatch), forCandidate: 0, at: 0)
+        XCTAssertEqual(p.record(.failure(.identityMismatch), forCandidate: 1, at: 0), .failed(.identityMismatch))
+    }
+
+    func testIdentityMismatchDoesNotStopResolutionAndOtherConnectionWins() {
+        var p = plan([direct, relay])
+        _ = p.start()
+        XCTAssertEqual(p.record(.failure(.identityMismatch), forCandidate: 0, at: 0), .wait(deadline: nil))
+        XCTAssertEqual(p.record(.success, forCandidate: 1, at: 0.1), .resolved(relay))
+    }
+
+    func testIdentityMismatchMixedWithTimeoutIsUnreachable() {
+        var p = plan([direct, relay])
+        _ = p.start()
+        _ = p.record(.failure(.identityMismatch), forCandidate: 0, at: 0)
+        XCTAssertEqual(p.record(.failure(.timeout), forCandidate: 1, at: 8), .failed(.unreachable))
+    }
+
     func testClassifyErrors() {
         XCTAssertEqual(PlexProbeFailure.classify(PlexError.tokenExpired), .unauthorized)
         XCTAssertEqual(PlexProbeFailure.classify(PlexError.accessDenied(403)), .denied(403))
@@ -333,6 +354,79 @@ final class PlexConnectionResolverTests: XCTestCase {
         let result = await resolver().resolve(server: s, token: "T",
                                               probe: probe(["manual.example": .ok(afterMs: 1)], log: log))
         XCTAssertEqual(result, .resolved(PlexConnection(url: s.address, isLocal: false, isRelay: false)))
+    }
+
+    // MARK: - Identité du serveur (D4b)
+
+    func testIdentityMismatchIsClassifiedNotUnauthorized() {
+        XCTAssertEqual(PlexProbeFailure.classify(PlexIdentityMismatch()), .identityMismatch)
+    }
+
+    func testGatedProbeNeverCallsAuthenticatedProbeOnMismatch() async {
+        let log = ProbeLog()
+        let gated = PlexConnectionResolver.identityGated(
+            expectedServerId: "srv-attendu",
+            fetchIdentity: { _ in "autre-serveur" },
+            authenticated: { url in log.recordCall(url.host ?? "?") })
+        do {
+            try await gated(URL(string: "http://192.168.1.5:32400")!)
+            XCTFail("devait lever PlexIdentityMismatch")
+        } catch {
+            XCTAssertTrue(error is PlexIdentityMismatch)
+        }
+        XCTAssertTrue(log.calls.isEmpty)                 // le jeton n'est JAMAIS parti
+    }
+
+    func testGatedProbeTreatsMissingIdentityAsMismatch() async {
+        let log = ProbeLog()
+        let gated = PlexConnectionResolver.identityGated(
+            expectedServerId: "srv", fetchIdentity: { _ in nil },
+            authenticated: { url in log.recordCall(url.host ?? "?") })
+        do { try await gated(URL(string: "https://a.example")!); XCTFail() }
+        catch { XCTAssertTrue(error is PlexIdentityMismatch) }
+        XCTAssertTrue(log.calls.isEmpty)
+    }
+
+    func testGatedProbeCallsAuthenticatedProbeWhenIdentityMatches() async throws {
+        let log = ProbeLog()
+        let gated = PlexConnectionResolver.identityGated(
+            expectedServerId: "srv", fetchIdentity: { _ in "srv" },
+            authenticated: { url in log.recordCall(url.host ?? "?") })
+        try await gated(URL(string: "https://a.example")!)
+        XCTAssertEqual(log.calls, ["a.example"])
+    }
+
+    func testGatedProbeLetsIdentityTransportErrorsThrough() async {
+        let gated = PlexConnectionResolver.identityGated(
+            expectedServerId: "srv", fetchIdentity: { _ in throw URLError(.timedOut) },
+            authenticated: { _ in XCTFail("ne doit pas être appelée") })
+        do { try await gated(URL(string: "https://a.example")!); XCTFail() }
+        catch { XCTAssertEqual(PlexProbeFailure.classify(error), .timeout) }
+    }
+
+    func testMismatchedHostIsDiscardedAndOtherConnectionResolves() async {
+        let lan = conn("lan.example", scheme: "http", local: true), r = conn("relay.example", relay: true)
+        let srv = server([lan, r])
+        let log = ProbeLog()
+        let gated = PlexConnectionResolver.identityGated(
+            expectedServerId: srv.id,
+            fetchIdentity: { url in url.host == "lan.example" ? "parasite" : srv.id },
+            authenticated: { url in log.recordCall(url.host ?? "?") })
+        let result = await resolver(consent: makeConsent(granting: ["lan.example"]))
+            .resolve(server: srv, token: "T", probe: gated)
+        XCTAssertEqual(result, .resolved(r))
+        XCTAssertEqual(log.calls, ["relay.example"])     // jeton jamais vers l'hôte parasite
+    }
+
+    func testMachineIdentifierParsing() {
+        func parse(_ s: String) -> String? {
+            PlexConnectionResolver.machineIdentifier(fromIdentityData: Data(s.utf8))
+        }
+        XCTAssertEqual(parse(#"{"MediaContainer":{"machineIdentifier":"abc123","version":"1"}}"#), "abc123")
+        XCTAssertNil(parse(#"{"MediaContainer":{}}"#))
+        XCTAssertNil(parse(#"{"MediaContainer":{"machineIdentifier":""}}"#))
+        XCTAssertNil(parse("<html>"))
+        XCTAssertNil(PlexConnectionResolver.machineIdentifier(fromIdentityData: Data(repeating: 0x20, count: 70_000)))
     }
 
     // MARK: - Annulation
