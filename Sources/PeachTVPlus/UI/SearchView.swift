@@ -112,6 +112,11 @@ struct SearchView: View {
                 searchFocused = true
             }
             .onChange(of: vm.query) { _ in
+                // Borne la saisie (collage) à 100 caractères ; la réaffectation relance onChange.
+                if vm.query.count > CatalogStore.maxSearchQueryLength {
+                    vm.query = String(vm.query.prefix(CatalogStore.maxSearchQueryLength))
+                    return
+                }
                 vm.search()                          // FTS local : instantané, inchangé
                 plexVM.update(query: vm.query)       // Plex : débouncé/annulable, sans effet si inactif
             }

@@ -100,6 +100,8 @@ struct FavoriteRecord: Codable, FetchableRecord, PersistableRecord, Equatable {
     var name: String?
     var posterURL: String?
     var addedAt: Double
+    /// Rang manuel (1..n une fois placé). 0 = jamais placé → en tête, `addedAt` décroissant.
+    var sortOrder: Int = 0
 }
 
 /// Index acteur→contenu (recherche par acteur). Colonne **`castNames`** (pas `cast`,

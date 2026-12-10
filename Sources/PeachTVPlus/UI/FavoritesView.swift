@@ -5,6 +5,7 @@ final class FavoritesViewModel: ObservableObject {
     @Published private(set) var liveFavorites: [FavoriteRecord] = []
     @Published private(set) var movieFavorites: [FavoriteRecord] = []
     @Published private(set) var seriesFavorites: [FavoriteRecord] = []
+    @Published var reorderFailed = false
 
     private let container: AppContainer
     init(container: AppContainer) { self.container = container }
@@ -22,6 +23,19 @@ final class FavoritesViewModel: ObservableObject {
     func remove(contentType: ContentType, itemId: String) {
         guard let pid = container.repository.activePlaylist?.id else { return }
         try? container.catalogStore.removeFavorite(playlistId: pid, contentType: contentType, itemId: itemId)
+        reload()
+    }
+
+    /// Glisser-déposer de la section Direct : persiste l'ordre dense 1..n (même API que le menu Monter/Descendre).
+    func moveLive(from source: IndexSet, to destination: Int) {
+        guard let pid = container.repository.activePlaylist?.id else { return }
+        var ids = liveFavorites.map(\.itemId)
+        ids.move(fromOffsets: source, toOffset: destination)
+        do {
+            try container.catalogStore.reorderFavorites(playlistId: pid, contentType: .live, orderedItemIds: ids)
+        } catch {
+            reorderFailed = true
+        }
         reload()
     }
 
@@ -64,6 +78,17 @@ struct FavoritesView: View {
             }
             .navigationTitle("Favoris")
             .onAppear { vm.reload() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    // Réordre des chaînes (≥ 2 favoris Direct) ; Films/Séries restent non réordonnables.
+                    if vm.liveFavorites.count >= 2 { EditButton() }
+                }
+            }
+            .alert("Réorganisation impossible", isPresented: $vm.reorderFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("L'ordre des favoris n'a pas pu être enregistré. Réessayez.")
+            }
             .alert("Lecture impossible", isPresented: $playbackError) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -101,6 +126,7 @@ struct FavoritesView: View {
                             }
                         }
                     }
+                    .onMove { source, destination in vm.moveLive(from: source, to: destination) }
                 }
             }
             if !vm.movieFavorites.isEmpty {

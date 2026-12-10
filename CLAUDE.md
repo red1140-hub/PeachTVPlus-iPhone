@@ -137,7 +137,9 @@ du mapping et des écrans est dans `docs/PORT-SPEC.md`. Résumé des exigences n
   paysage/iPad) ; catégorie défaut **« À l'affiche »** (Direct : « Québec ») ; section
   **« Reprendre la lecture »** en tête qui défile ; fiches saisons/épisodes + téléchargement.
 - **Recherche** : focus + clavier auto à l'arrivée ; **5 dernières recherches** ; bouton X ;
-  recherche par **titre** (FTS) et par **acteur** (index paresseux — pas d'indexeur de fond).
+  recherche par **titre** (FTS5, multi-mots par préfixes). *(La recherche par acteur a été
+  retirée côté Android le 2026-11-04 ; non portée — décision du 2026-12-10. La table
+  `cast_index` reste au schéma mais n'est pas utilisée.)*
 - **Favoris** : sections **Direct → Films → Séries** (plus de chaînes seules côté v1.03).
 - **Téléchargements** : sections **Films / Séries** ; clic titre → même pop-up d'info.
 - **Réglages** : section **« Liste de lecture »** (multi-listes : ajouter/retirer/basculer,

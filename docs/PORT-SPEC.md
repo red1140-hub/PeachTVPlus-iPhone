@@ -41,7 +41,8 @@ Tout ce qui suit est livré côté Android et doit être porté :
   ajouter/retirer/basculer. Changer de liste active = **vider le cache catalogue** mais
   **garder favoris + chaînes masquées** (isolés par liste). Voir §4.
 - **Catalogue** : Live / Films / Séries, catégories, affiches, cache local, recherche globale
-  (titre **et** acteur), favoris. Catégories par défaut : **« À l'affiche »** (Films/Séries),
+  (par **titre** ; recherche par acteur retirée côté Android le 2026-11-04, non portée),
+  favoris. Catégories par défaut : **« À l'affiche »** (Films/Séries),
   **« Québec »** (Direct), **« Favoris »** synthétique en tête du Direct.
 - **EPG** : guide now/next + grille journalière façon téléviseur (colonne figée, timeline 12 h,
   en-têtes collants), barre de progression, détails de case + lien IMDb par titre.

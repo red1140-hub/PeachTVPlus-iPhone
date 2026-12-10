@@ -60,6 +60,60 @@ final class CatalogStoreTests: XCTestCase {
         XCTAssertTrue(try store.searchMovies("   ").isEmpty) // pattern vide → []
     }
 
+    // MARK: - Recherche multi-mots (E2)
+
+    func testSearchMultiWordAndOrderInsensitive() throws {
+        let store = try makeStore()
+        try store.saveMovies([movie("1", "Star Trek"), movie("2", "Star Wars"), movie("3", "Trek Alpha")])
+        XCTAssertEqual(try store.searchMovies("star trek").map(\.id), ["1"])
+        XCTAssertEqual(try store.searchMovies("trek star").map(\.id), ["1"])
+        XCTAssertEqual(try store.searchMovies("  star   trek  ").map(\.id), ["1"])
+        XCTAssertEqual(try store.searchMovies("star").map(\.id).sorted(), ["1", "2"])
+    }
+
+    func testSearchPrefixOfEachWord() throws {
+        let store = try makeStore()
+        try store.saveMovies([movie("1", "Star Wars"), movie("2", "Star Trek")])
+        XCTAssertEqual(try store.searchMovies("star wa").map(\.id), ["1"])
+        XCTAssertEqual(try store.searchMovies("sta wa").map(\.id), ["1"])
+        // Déviation assumée : préfixe de mot, pas sous-chaîne.
+        XCTAssertTrue(try store.searchMovies("tar").isEmpty)
+    }
+
+    func testSearchAccentsAndCase() throws {
+        let store = try makeStore()
+        try store.saveMovies([movie("1", "René et la Bête")])
+        XCTAssertEqual(try store.searchMovies("rene").map(\.id), ["1"])
+        XCTAssertEqual(try store.searchMovies("RENÉ bet").map(\.id), ["1"])
+    }
+
+    func testSearchPunctuationOnlyIsEmpty() throws {
+        let store = try makeStore()
+        try store.saveMovies([movie("1", "Star Wars")])
+        for q in ["***", "\"", "-", "", "  ", "() :"] {
+            XCTAssertTrue(try store.searchMovies(q).isEmpty, "requête « \(q) »")
+        }
+    }
+
+    func testSearchQueryIsBoundedTo100Characters() throws {
+        let store = try makeStore()
+        try store.saveMovies([movie("1", "Star Wars")])
+        // Mot valide en tête, puis > 100 caractères de bourrage : tronqué, ne plante pas.
+        let long = "star " + String(repeating: "x", count: 500)
+        XCTAssertNotNil(CatalogStore.searchPattern(long))
+        XCTAssertNoThrow(try store.searchMovies(long))
+        // Un mot placé après le 100e caractère est ignoré (la borne s'applique avant le motif).
+        let beyond = "star " + String(repeating: " ", count: 100) + "inexistant"
+        XCTAssertEqual(try store.searchMovies(beyond).map(\.id), ["1"])
+    }
+
+    func testSearchLimitIs200() throws {
+        let store = try makeStore()
+        XCTAssertEqual(CatalogStore.searchResultLimit, 200)
+        try store.saveMovies((0..<250).map { movie("\($0)", "Cinema \($0)") })
+        XCTAssertEqual(try store.searchMovies("cinema").count, 200)
+    }
+
     // MARK: - Invalidation du cache : garde favoris + masquées
 
     func testClearCatalogKeepsFavoritesAndHidden() throws {

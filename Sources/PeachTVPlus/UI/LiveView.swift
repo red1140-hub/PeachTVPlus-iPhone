@@ -8,6 +8,10 @@ final class LiveViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var syncError: String?
     @Published private(set) var favoriteIds: Set<String> = []
+    /// Ids des favoris Direct dans l'ordre manuel (`sortOrder ASC, addedAt DESC`), masqués inclus.
+    @Published private(set) var favoriteOrder: [String] = []
+    /// Échec de persistance d'un Monter/Descendre (alerte « Réessayer » côté vue).
+    @Published var reorderFailed = false
     @Published private(set) var hiddenIds: Set<String> = []
     /// EPG du jour par chaîne, chargé **à la demande** quand la ligne apparaît (jamais en bloc).
     @Published private(set) var epgByChannel: [String: [EpgProgramme]] = [:]
@@ -80,8 +84,10 @@ final class LiveViewModel: ObservableObject {
     func refreshState() { loadFavHidden(); reloadChannels() }
 
     private func loadFavHidden() {
-        guard let pid = playlistId else { favoriteIds = []; hiddenIds = []; return }
-        favoriteIds = Set(((try? container.catalogStore.favorites(playlistId: pid, contentType: .live)) ?? []).map(\.itemId))
+        guard let pid = playlistId else { favoriteIds = []; favoriteOrder = []; hiddenIds = []; return }
+        let favs = ((try? container.catalogStore.favorites(playlistId: pid, contentType: .live)) ?? []).map(\.itemId)
+        favoriteOrder = favs
+        favoriteIds = Set(favs)
         hiddenIds = (try? container.catalogStore.hiddenStreamIds(playlistId: pid)) ?? []
     }
 
@@ -90,8 +96,11 @@ final class LiveViewModel: ObservableObject {
         if selectedCategoryId == Self.favoritesCategoryId {
             // « Favoris » : résolution directe par ids (plus de troncature à 5000 — une
             // chaîne favorite au-delà n'apparaissait sinon pas sur les gros catalogues).
-            source = ((try? container.catalogStore.liveChannels(ids: Array(favoriteIds))) ?? [])
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            // Ordre = ordre manuel des favoris (et non plus le tri par nom).
+            let byId = Dictionary(
+                ((try? container.catalogStore.liveChannels(ids: favoriteOrder)) ?? []).map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first })
+            source = favoriteOrder.compactMap { byId[$0] }
         } else {
             let cid = (selectedCategoryId == Self.allId) ? nil : selectedCategoryId
             // Xtream : 1000 par catégorie. M3U : playlists jusqu'à 60 000 chaînes → plafond relevé
@@ -111,6 +120,31 @@ final class LiveViewModel: ObservableObject {
         } else {
             try? container.catalogStore.addFavorite(playlistId: pid, contentType: .live,
                                                     itemId: c.id, name: c.name, posterURL: c.iconURL)
+        }
+        loadFavHidden(); reloadChannels()
+    }
+
+    /// Menu Monter/Descendre : actif uniquement dans la catégorie « Favoris ».
+    var isFavoritesSelected: Bool { selectedCategoryId == Self.favoritesCategoryId }
+    func canMoveUp(_ c: LiveChannel) -> Bool { isFavoritesSelected && channels.first?.id != c.id }
+    func canMoveDown(_ c: LiveChannel) -> Bool { isFavoritesSelected && channels.last?.id != c.id }
+
+    /// Échange la chaîne avec son voisin **visible**, puis réécrit le rang dense 1..n sur **tous** les
+    /// favoris Direct de la liste (masqués inclus → pas de doublon de rang, contrairement à Android).
+    func moveFavorite(_ c: LiveChannel, up: Bool) {
+        guard isFavoritesSelected, let pid = playlistId,
+              let vi = channels.firstIndex(where: { $0.id == c.id }) else { return }
+        let ni = up ? vi - 1 : vi + 1
+        guard channels.indices.contains(ni),
+              let a = favoriteOrder.firstIndex(of: c.id),
+              let b = favoriteOrder.firstIndex(of: channels[ni].id) else { return }
+        var order = favoriteOrder
+        order.swapAt(a, b)
+        do {
+            try container.catalogStore.reorderFavorites(playlistId: pid, contentType: .live,
+                                                        orderedItemIds: order)
+        } catch {
+            reorderFailed = true
         }
         loadFavHidden(); reloadChannels()
     }
@@ -192,6 +226,11 @@ struct LiveView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .task { await vm.loadInitial() }
+            .alert("Réorganisation impossible", isPresented: $vm.reorderFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("L'ordre des favoris n'a pas pu être enregistré. Réessayez.")
+            }
             .fullScreenCover(item: $presentation, onDismiss: { vm.refreshState() }) { p in
                 LivePlayerView(channels: vm.channels, startIndex: p.index,
                                container: container, onClose: { presentation = nil })
@@ -312,6 +351,20 @@ struct LiveView: View {
             } label: {
                 Label(vm.isFavorite(channel) ? "Retirer des favoris" : "Ajouter aux favoris",
                       systemImage: vm.isFavorite(channel) ? "star.slash" : "star")
+            }
+            if vm.isFavoritesSelected {
+                Button {
+                    vm.moveFavorite(channel, up: true)
+                } label: {
+                    Label("Monter", systemImage: "arrow.up")
+                }
+                .disabled(!vm.canMoveUp(channel))
+                Button {
+                    vm.moveFavorite(channel, up: false)
+                } label: {
+                    Label("Descendre", systemImage: "arrow.down")
+                }
+                .disabled(!vm.canMoveDown(channel))
             }
             Button(role: .destructive) {
                 vm.hide(channel)

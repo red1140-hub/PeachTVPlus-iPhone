@@ -198,6 +198,14 @@ enum AppDatabase {
             }
         }
 
+        // E3 — ordre manuel des favoris Direct (parité Android v1.08, `MIGRATION_8_9`).
+        // Étape ADDITIVE : 0 = « jamais placé » → ordre historique (`addedAt` décroissant) conservé.
+        migrator.registerMigration("v3-favorites-sortorder") { db in
+            try db.alter(table: "favorites") { t in
+                t.add(column: "sortOrder", .integer).notNull().defaults(to: 0)
+            }
+        }
+
         return migrator
     }
 }
