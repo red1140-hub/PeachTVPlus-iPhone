@@ -2,7 +2,7 @@ import Foundation
 
 /// État de l'écran « Se connecter avec Plex ». Ne contient JAMAIS le jeton (il part directement vers
 /// `onToken`) : seulement le code public à saisir sur plex.tv/link.
-enum PlexLinkState: Equatable {
+enum PlexPinLinkState: Equatable {
     case idle
     case requesting
     case waiting(code: String)
@@ -14,7 +14,7 @@ enum PlexLinkState: Equatable {
 /// donc toute requête de sondage en cours ; plus aucune requête ensuite.
 @MainActor
 final class PlexLinkViewModel: ObservableObject {
-    @Published private(set) var state: PlexLinkState = .idle
+    @Published private(set) var state: PlexPinLinkState = .idle
 
     private let client: PlexLinkClient
     private let onToken: @MainActor (String) async -> Void
