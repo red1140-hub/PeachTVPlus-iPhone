@@ -69,10 +69,51 @@ final class VLCPlayerEngine: NSObject, VideoEngine {
         return ms > 0 ? Double(ms) / 1000 : nil
     }
 
-    // Pistes audio / sous-titres : sélection non branchée pour VLC (l'API de pistes de la
-    // version VLCKitSPM embarquée reste à confirmer sur Mac). On garde l'implémentation par
-    // défaut du protocole (pistes vides) → le build ne dépend d'aucun symbole VLCKit incertain.
-    // L'AVPlayer, lui, expose bien ses pistes (voir `AVPlayerEngine`). À rebrancher plus tard.
+    // MARK: - Pistes audio / sous-titres (API VLCKit 3.x : NSArray d'index/noms + index courant)
+    //
+    // ⚠️ SYMBOLES NON CONFIRMÉS SANS MAC (`audioTrackIndexes`, `audioTrackNames`,
+    // `currentAudioTrackIndex`, `videoSubTitlesIndexes`, `videoSubTitlesNames`,
+    // `currentVideoSubTitleIndex`) — ne compilent que dans cette branche : seul un build DEVICE
+    // (`ios-ipa-unsigned`) les valide. Écrit de façon tolérante au typage importé : `as?` accepte
+    // `[Any]!`/`[NSNumber]!`, `Int(...)` et `.init(...)` acceptent Int32 comme Int.
+    // Si le build device échoue ici : revenir au repli vide (supprimer ce bloc).
+    //
+    // `id` = index natif VLC. VLC liste une entrée « Disable » d'index -1 (audio ET sous-titres) :
+    // elle est filtrée — « Désactivés » est déjà proposé par `PlayerView` (`selectSubtitleTrack(nil)`).
+
+    private func tracks(indexes: Any?, names: Any?, kind: MediaTrack.Kind) -> [MediaTrack] {
+        guard let idx = indexes as? [NSNumber], let nm = names as? [String] else { return [] }
+        return zip(idx, nm).compactMap { number, name in
+            let id = number.intValue
+            return id >= 0 ? MediaTrack(id: id, name: name, kind: kind) : nil
+        }
+    }
+
+    var audioTracks: [MediaTrack] {
+        tracks(indexes: player.audioTrackIndexes, names: player.audioTrackNames, kind: .audio)
+    }
+
+    var subtitleTracks: [MediaTrack] {
+        tracks(indexes: player.videoSubTitlesIndexes, names: player.videoSubTitlesNames, kind: .subtitle)
+    }
+
+    var currentAudioTrackId: Int? {
+        let i = Int(player.currentAudioTrackIndex)
+        return i >= 0 ? i : nil
+    }
+
+    var currentSubtitleTrackId: Int? {
+        let i = Int(player.currentVideoSubTitleIndex)
+        return i >= 0 ? i : nil          // -1 = désactivés → nil (contrat PlayerView)
+    }
+
+    func selectAudioTrack(_ id: Int) {
+        player.currentAudioTrackIndex = .init(id)
+    }
+
+    func selectSubtitleTrack(_ id: Int?) {
+        player.currentVideoSubTitleIndex = .init(id ?? -1)
+    }
 
     // MARK: - Format d'image (meilleur effort — À VALIDER EN RECETTE APPAREIL)
     //
