@@ -66,7 +66,7 @@ final class PlexWiringTests: XCTestCase {
     func testSearchAccessCarriesActiveServerAndStore() {
         store.upsert(server("a"), token: "tok-a")
         let access = PlexActiveAccessFactory.make(store: store, consent: consent)
-        XCTAssertEqual(access?.searchAccess.server?.id, "a")
+        XCTAssertEqual(access?.searchAccess.servers.first?.server?.id, "a")
         XCTAssertTrue(access?.searchAccess.store === store)
     }
 

@@ -106,8 +106,19 @@ final class AppContainer: ObservableObject {
         PlexActiveAccessFactory.make(store: plexStore, consent: consent)
     }
 
-    /// Accès pour `SearchView(plex:)` : `nil` ⇒ la recherche Plex reste inerte.
-    func plexSearchAccess() -> PlexSearchAccess? { plexAccess.access?.searchAccess }
+    /// Accès pour `SearchView(plex:)` : un provider par serveur enregistré AVEC jeton (D3), construit par le
+    /// point unique `PlexActiveAccessFactory.makeProvider` (le jeton de chaque serveur ne part que vers ce
+    /// serveur). `nil` (aucun serveur avec jeton) ⇒ la recherche Plex reste inerte. Un seul serveur ⇒
+    /// écran identique à l'ancien comportement.
+    func plexSearchAccess() -> PlexSearchAccess? {
+        let servers: [PlexServerSearchAccess] = plexStore.servers().compactMap { server in
+            guard let token = plexStore.token(for: server.id), !token.isEmpty else { return nil }
+            let provider = PlexActiveAccessFactory.makeProvider(server: server, token: token, consent: consent)
+            return PlexServerSearchAccess(server: server, search: provider, detail: provider)
+        }
+        guard !servers.isEmpty else { return nil }
+        return PlexSearchAccess(servers: servers, store: plexStore)
+    }
 
     /// Conteneur de production (base sur disque ; repli mémoire si la base est indisponible).
     static func live() -> AppContainer {

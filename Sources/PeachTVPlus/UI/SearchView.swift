@@ -86,7 +86,7 @@ struct SearchView: View {
         self.container = container
         self.plex = plex
         _vm = StateObject(wrappedValue: SearchViewModel(container: container))
-        _plexVM = StateObject(wrappedValue: PlexSearchViewModel(source: plex?.search))
+        _plexVM = StateObject(wrappedValue: PlexSearchViewModel(entries: plex?.entries ?? []))
     }
 
     private var queryIsShort: Bool {
@@ -242,33 +242,106 @@ struct SearchView: View {
 
     @ViewBuilder private var plexSections: some View {
         if let plex {
-            if !plexVM.plexMovieResults.isEmpty {
-                Section(String(localized: "Plex · Films")) {
-                    ForEach(plexVM.plexMovieResults) { item in
-                        NavigationLink {
-                            PlexMovieDetailView(item: item, source: plex.detail,
-                                                store: plex.store, server: plex.server)
-                        } label: {
-                            plexRow(item)
+            if plex.isMultiServer {
+                plexMultiServerSections(plex)
+            } else if let only = plex.servers.first {
+                // Un seul serveur : rendu strictement historique.
+                if !plexVM.plexMovieResults.isEmpty {
+                    Section(String(localized: "Plex · Films")) {
+                        ForEach(plexVM.plexMovieResults) { item in
+                            NavigationLink {
+                                PlexMovieDetailView(item: item, source: only.detail,
+                                                    store: plex.store, server: only.server)
+                            } label: {
+                                plexRow(item)
+                            }
+                            .simultaneousGesture(TapGesture().onEnded { vm.commitRecent() })
                         }
-                        .simultaneousGesture(TapGesture().onEnded { vm.commitRecent() })
                     }
                 }
-            }
-            if !plexVM.plexSeriesResults.isEmpty {
-                Section(String(localized: "Plex · Séries")) {
-                    ForEach(plexVM.plexSeriesResults) { item in
-                        NavigationLink {
-                            PlexSeriesDetailView(item: item, source: plex.detail,
-                                                 store: plex.store, server: plex.server)
-                        } label: {
-                            plexRow(item)
+                if !plexVM.plexSeriesResults.isEmpty {
+                    Section(String(localized: "Plex · Séries")) {
+                        ForEach(plexVM.plexSeriesResults) { item in
+                            NavigationLink {
+                                PlexSeriesDetailView(item: item, source: only.detail,
+                                                     store: plex.store, server: only.server)
+                            } label: {
+                                plexRow(item)
+                            }
+                            .simultaneousGesture(TapGesture().onEnded { vm.commitRecent() })
                         }
-                        .simultaneousGesture(TapGesture().onEnded { vm.commitRecent() })
                     }
                 }
             }
             plexStatusSection
+        }
+    }
+
+    // MARK: - Plex multi-serveurs (D3)
+
+    /// Une section par serveur (déjà triées par nom), films puis séries ; identité des rangées =
+    /// `serverId + ratingKey`. Chaque fiche s'ouvre avec le provider/serveur de SA section.
+    @ViewBuilder private func plexMultiServerSections(_ plex: PlexSearchAccess) -> some View {
+        ForEach(plexVM.state.sections) { section in
+            if let access = plex.server(withId: section.serverId) {
+                Section {
+                    ForEach(section.rows) { row in
+                        NavigationLink {
+                            if row.isShow {
+                                PlexSeriesDetailView(item: row.item, source: access.detail,
+                                                     store: plex.store, server: access.server)
+                            } else {
+                                PlexMovieDetailView(item: row.item, source: access.detail,
+                                                    store: plex.store, server: access.server)
+                            }
+                        } label: {
+                            plexMultiRow(row)
+                        }
+                        .simultaneousGesture(TapGesture().onEnded { vm.commitRecent() })
+                    }
+                } header: {
+                    // Nom de serveur = donnée hostile : jamais interprété.
+                    Text(verbatim: String(localized: "Plex · \(section.serverName)"))
+                }
+            }
+        }
+        plexMultiFooters
+    }
+
+    private func plexMultiRow(_ row: PlexSearchRow) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: row.isShow ? "tv" : "film")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(row.isShow ? String(localized: "Série") : String(localized: "Film"))
+            plexRow(row.item)
+        }
+    }
+
+    /// Pied discret : serveurs muets (si au moins un a répondu) + jetons expirés (lien « Corriger »).
+    @ViewBuilder private var plexMultiFooters: some View {
+        let state = plexVM.state
+        let expired = state.tokenExpiredServers
+        if state.okCount >= 1, state.unreachableCount > 0 || !expired.isEmpty {
+            Section {
+                if state.unreachableCount > 0 {
+                    Text(verbatim: state.unreachableCount == 1
+                         ? String(localized: "1 serveur Plex n'a pas répondu")
+                         : String(localized: "\(state.unreachableCount) serveurs Plex n'ont pas répondu"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(Array(expired.enumerated()), id: \.offset) { _, entry in
+                    NavigationLink {
+                        PlexServersView(store: plex?.store)
+                    } label: {
+                        Label {
+                            Text(verbatim: String(localized: "Jeton expiré pour \(entry.serverName). Corriger"))
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle")
+                        }
+                        .font(.footnote).foregroundStyle(.orange)
+                    }
+                }
+            }
         }
     }
 
