@@ -157,7 +157,11 @@ final class PlexMovieDetailViewModel: ObservableObject {
 
     func posterURL() -> URL? { imageURL(item.thumbPath, 360, 540) }
     func backdropURL() -> URL? { imageURL(item.artPath, 1280, 720) }
-    func photoURL(for person: PlexPerson) -> URL? { imageURL(person.thumbPath, 160, 160) }
+    /// Photo du serveur (transcode) ; à défaut, URL absolue `plex.tv` déjà filtrée (`PlexRemoteImagePolicy`,
+    /// chargée **sans jeton**).
+    func photoURL(for person: PlexPerson) -> URL? {
+        imageURL(person.thumbPath, 160, 160) ?? person.remoteThumb
+    }
 
     private func imageURL(_ path: String?, _ w: Int, _ h: Int) -> URL? {
         guard let path, !path.isEmpty, let source else { return nil }
@@ -280,7 +284,6 @@ struct PlexMovieDetailView: View {
     @State private var presentation: PlayerPresentation?
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appContainer) private var container
-    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 72
 
     private let source: PlexMovieSource?
     private let store: PlexCredentialStore?
@@ -432,53 +435,9 @@ struct PlexMovieDetailView: View {
         }
     }
 
-    @ViewBuilder
     private var castSection: some View {
-        if !vm.cast.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Distribution").font(.headline)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(vm.cast) { person in
-                            NavigationLink {
-                                PlexActorTitlesView(person: person, source: source, store: store, server: server)
-                            } label: {
-                                castCell(person)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
+        PlexCastRow(people: vm.cast, photoURL: { vm.photoURL(for: $0) }) { person in
+            PlexActorTitlesView(person: person, source: source, store: store, server: server)
         }
-    }
-
-    private func castCell(_ person: PlexPerson) -> some View {
-        VStack(spacing: 4) {
-            ZStack {
-                Circle().fill(Color(white: 0.12))
-                if let url = vm.photoURL(for: person) {
-                    PlexAsyncImage(url: url) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                } else {
-                    Image(systemName: "person.fill").foregroundStyle(Theme.accent)
-                }
-            }
-            .frame(width: avatarSize, height: avatarSize)
-            .clipShape(Circle())
-            Text(verbatim: person.tag).font(.caption).lineLimit(2).multilineTextAlignment(.center)
-            if let role = person.role, !role.isEmpty {
-                Text(verbatim: role).font(.caption2).foregroundStyle(.secondary)
-                    .lineLimit(2).multilineTextAlignment(.center)
-            }
-        }
-        .frame(width: avatarSize + 24)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(Text("Affiche les titres de cet acteur"))
     }
 }

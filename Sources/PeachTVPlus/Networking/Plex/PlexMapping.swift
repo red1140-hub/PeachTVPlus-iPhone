@@ -70,7 +70,9 @@ enum PlexMapping {
         guard let first = dto.metadata.first else { return [] }
         return first.roles.compactMap { t in
             guard let name = clean(t.tag), let key = tagKey(t) else { return nil }
-            return PlexPerson(tagKey: key, tag: name, role: clean(t.role), thumbPath: path(t.thumb))
+            return PlexPerson(tagKey: key, tag: name, role: clean(t.role), thumbPath: path(t.thumb),
+                              metadataKey: clean(t.tagKey),
+                              remoteThumb: PlexRemoteImagePolicy.accept(t.thumb))
         }
     }
 

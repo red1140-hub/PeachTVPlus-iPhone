@@ -7,6 +7,9 @@ struct SettingsView: View {
     @State private var editing: Playlist?
     @State private var wifiOnly: Bool
     @State private var showPlexPurgeConfirm = false
+    /// Opt-in « fiches acteur enrichies » (désactivé par défaut). Booléen sans secret.
+    @AppStorage(PlexActorMetadataOptIn.key) private var actorMetadataOptIn = false
+    @State private var hasPlexAccountToken = false
 
     private var container: AppContainer { session.container }
 
@@ -147,6 +150,8 @@ struct SettingsView: View {
     /// Chemin « tout effacer » pour un utilisateur Plex-seul (sans liste Xtream). N'affecte pas Xtream.
     private var plexSection: some View {
         Section {
+            Toggle("Biographie des acteurs (Plex)", isOn: $actorMetadataOptIn)
+                .tint(Theme.accent)
             Button("Effacer les données Plex", role: .destructive) { showPlexPurgeConfirm = true }
                 .confirmationDialog("Effacer les données Plex ?",
                                     isPresented: $showPlexPurgeConfirm,
@@ -159,8 +164,15 @@ struct SettingsView: View {
         } header: {
             Text("Plex")
         } footer: {
-            Text("Retire toutes les données Plex de cet appareil.")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Activer cette option envoie le jeton de ton compte Plex et l'identifiant de l'acteur au service de métadonnées de Plex (discover.provider.plex.tv) pour récupérer la biographie, les dates et la photo des acteurs. Rien d'autre n'est envoyé (ni jeton de serveur, ni titres, ni nom de serveur). Désactivée par défaut.")
+                if actorMetadataOptIn && !hasPlexAccountToken {
+                    Text("Aucun jeton de compte mémorisé : mémorise-le dans Plex > Serveurs > Ajouter > « Mémoriser le jeton du compte », sinon rien n'est envoyé.")
+                }
+                Text("Retire toutes les données Plex de cet appareil.")
+            }
         }
+        .onAppear { hasPlexAccountToken = (container.plexStore.plexAccountToken ?? "").isEmpty == false }
     }
 
     private var aboutSection: some View {

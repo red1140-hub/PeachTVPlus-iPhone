@@ -129,6 +129,9 @@ struct TagDTO: Decodable {
     let role: String?
     let thumb: String?
     let filter: String?
+    /// Identifiant de la personne dans le service de métadonnées Plex (≠ `id` du tag local). Contenu
+    /// serveur = hostile : validé (`PlexPeopleAPI.isValidTagKey`) avant tout usage.
+    let tagKey: String?
 }
 
 struct MediaDTO: Decodable {
@@ -193,4 +196,44 @@ struct ConnectionDTO: Decodable {
     let uri: String?
     let local: Bool?
     let relay: Bool?
+}
+
+// MARK: - Service de métadonnées (discover.provider.plex.tv, fiche acteur)
+
+/// Personne renvoyée par `/library/people/<tagKey>`. Tous les champs sont optionnels et tolérants
+/// (un champ mal typé est ignoré, jamais un échec global). Données tierces = hostiles.
+struct PlexPersonDTO: Decodable {
+    let title: String?
+    let thumb: String?
+    let summary: String?
+    let birthday: String?
+    let deathday: String?
+
+    private enum CodingKeys: String, CodingKey { case title, thumb, summary, birthday, deathday }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        thumb = try? c.decodeIfPresent(String.self, forKey: .thumb)
+        summary = try? c.decodeIfPresent(String.self, forKey: .summary)
+        birthday = try? c.decodeIfPresent(String.self, forKey: .birthday)
+        deathday = try? c.decodeIfPresent(String.self, forKey: .deathday)
+    }
+}
+
+/// Enveloppe `{"MediaContainer": {"Metadata": [ {...} ]}}` : on ne garde que la première personne.
+struct PlexPersonEnvelopeDTO: Decodable {
+    let person: PlexPersonDTO?
+
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: AnyKey.self)
+        guard root.contains(AnyKey("MediaContainer")),
+              (try? root.decodeNil(forKey: AnyKey("MediaContainer"))) == false,
+              let c = try? root.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("MediaContainer")) else {
+            person = nil
+            return
+        }
+        let list: [PlexPersonDTO] = decodeLossy(c, AnyKey("Metadata"))
+        person = list.first
+    }
 }

@@ -12,6 +12,12 @@ import SwiftUI
 protocol PlexSeriesSource: PlexMovieSource {
     func seriesDetail(ratingKey: String) async throws -> (item: PlexItem, seasons: [PlexSeason])?
     func episodes(seasonRatingKey: String) async throws -> [PlexEpisode]
+    /// Distribution de la série. Valeur par défaut (extension) : les doublures de test existantes compilent.
+    func seriesCast(ratingKey: String) async throws -> [PlexPerson]
+}
+
+extension PlexSeriesSource {
+    func seriesCast(ratingKey: String) async throws -> [PlexPerson] { [] }
 }
 
 extension PlexProvider: PlexSeriesSource {}
@@ -66,6 +72,8 @@ final class PlexSeriesDetailViewModel: ObservableObject {
     /// Numéro (`index`) de la saison affichée ; changer via `selectSeason(_:)` (charge ses épisodes).
     @Published private(set) var selectedSeason: Int = 0
     @Published private(set) var episodes: [PlexEpisode] = []
+    /// Distribution (meilleur effort : un échec laisse la liste vide, sans message).
+    @Published private(set) var cast: [PlexPerson] = []
     @Published private(set) var phase: PlexLoadPhase = .loading
     /// État de la liste d'épisodes de la saison choisie (distinct de la fiche).
     @Published private(set) var episodesPhase: PlexLoadPhase = .loading
@@ -138,6 +146,7 @@ final class PlexSeriesDetailViewModel: ObservableObject {
                 return
             }
             phase = .loaded
+            cast = ((try? await source.seriesCast(ratingKey: item.ratingKey)) ?? []).uniqueByTagKey
             if currentSeason == nil {
                 selectedSeason = (seasons.first { $0.index > 0 } ?? seasons[0]).index
             }
@@ -216,6 +225,8 @@ final class PlexSeriesDetailViewModel: ObservableObject {
     func posterURL() -> URL? { imageURL(item.thumbPath, 360, 540) }
     func backdropURL() -> URL? { imageURL(item.artPath, 1280, 720) }
     func thumbURL(for episode: PlexEpisode) -> URL? { imageURL(episode.thumbPath, 320, 180) }
+    /// Photo du serveur (transcode), sinon URL absolue `plex.tv` filtrée (sans jeton).
+    func photoURL(for person: PlexPerson) -> URL? { imageURL(person.thumbPath, 160, 160) ?? person.remoteThumb }
 
     private func imageURL(_ path: String?, _ w: Int, _ h: Int) -> URL? {
         guard let path, !path.isEmpty, let source else { return nil }
@@ -352,12 +363,14 @@ struct PlexSeriesDetailView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appContainer) private var container
 
+    private let source: PlexSeriesSource?
     private let store: PlexCredentialStore?
     private let server: PlexServer?
 
     /// `source` = `nil` tant qu'aucun serveur actif n'est fourni (Task 16 : `AppContainer`).
     init(item: PlexItem, source: PlexSeriesSource? = nil,
          store: PlexCredentialStore? = nil, server: PlexServer? = nil) {
+        self.source = source
         self.store = store
         self.server = server
         _vm = StateObject(wrappedValue: PlexSeriesDetailViewModel(item: item, source: source, serverId: server?.id))
@@ -373,7 +386,12 @@ struct PlexSeriesDetailView: View {
                 if let summary = vm.display.summary {
                     Text(verbatim: summary).font(.callout).foregroundStyle(.secondary)
                 }
-                if vm.phase == .loaded { episodesSection }
+                if vm.phase == .loaded {
+                    PlexCastRow(people: vm.cast, photoURL: { vm.photoURL(for: $0) }) { person in
+                        PlexActorTitlesView(person: person, source: source, store: store, server: server)
+                    }
+                    episodesSection
+                }
             }
             .padding()
             .frame(maxWidth: isRegular ? 1100 : 900, alignment: .leading)

@@ -367,6 +367,8 @@ struct PlexConnectView: View {
                     .autocorrectionDisabled()
                 Toggle("Mémoriser le jeton du compte", isOn: $vm.rememberAccountToken)
                     .tint(Theme.accent)
+                Text("Sert aussi à afficher la biographie des acteurs (service de métadonnées Plex), seulement si tu actives cette option dans Réglages > Plex.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Button("Chercher mes serveurs") {
                     Task { await vm.discoverViaPlexAccount() }
                 }

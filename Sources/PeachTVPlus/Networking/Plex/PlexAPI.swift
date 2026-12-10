@@ -121,7 +121,7 @@ struct PlexAPI: PlexAPIProtocol {
     }
 
     func actorTitles(sectionKey: String, tagKey: String) async throws -> MediaContainerDTO {
-        try await get(builder.actorTitles(sectionKey: sectionKey, tagKey: tagKey))
+        try await get(builder.actorTitles(sectionKey: sectionKey, tagKey: tagKey, limit: PlexProvider.actorTitlesPerLibraryCap))
     }
 
     /// `true` si le serveur répond 2xx sur la liste des bibliothèques (accessibilité + jeton valides).

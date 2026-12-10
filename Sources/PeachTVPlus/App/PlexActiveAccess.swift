@@ -54,6 +54,9 @@ final class PlexActiveAccessModel: ObservableObject {
 
     private let resolve: () -> PlexActiveAccess?
     private var cancellable: AnyCancellable?
+    /// Appelé à CHAQUE changement d'identité Plex (bascule, retrait, reconnexion, purge) : sert à vider les
+    /// caches mémoire dépendants du compte (ex. biographies d'acteurs), pour éviter toute fuite inter-compte.
+    var onIdentityChange: (() -> Void)?
 
     init(center: NotificationCenter = .default, resolve: @escaping () -> PlexActiveAccess?) {
         self.resolve = resolve
@@ -67,6 +70,7 @@ final class PlexActiveAccessModel: ObservableObject {
     /// Relit le serveur actif / son jeton (aussi appelé après la purge loi 25).
     func refresh() {
         PlexImageMemoryCache.shared.removeAll()     // images d'un autre serveur / session : jamais conservées
+        onIdentityChange?()
         access = resolve()
         epoch += 1
     }

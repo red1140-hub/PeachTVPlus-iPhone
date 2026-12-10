@@ -76,8 +76,11 @@ struct PlexURLBuilder {
         make(["hubs", "search"], [("query", query)])
     }
 
-    func actorTitles(sectionKey: String, tagKey: String) -> URL {
-        make(["library", "sections", sectionKey, "all"], [("actor", tagKey)])
+    /// `limit` (optionnel) → `X-Plex-Container-Size` : plafond côté serveur d'une filmographie.
+    func actorTitles(sectionKey: String, tagKey: String, limit: Int? = nil) -> URL {
+        var query: [(String, String)] = [("actor", tagKey)]
+        if let limit { query.append(("X-Plex-Container-Size", String(max(1, limit)))) }
+        return make(["library", "sections", sectionKey, "all"], query)
     }
 
     /// Image redimensionnée par le serveur (`/photo/:/transcode`). `path` = chemin relatif serveur.

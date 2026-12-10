@@ -50,6 +50,9 @@ final class AppContainer: ObservableObject {
     let plexStore: PlexCredentialStore
     /// Plex **actif** (serveur + provider réel) ; `access == nil` ⇒ aucun serveur actif (écrans `.noServer`).
     let plexAccess: PlexActiveAccessModel
+    /// Fiches acteur enrichies (bio/dates via `discover.provider.plex.tv`). **Opt-in** (Réglages, désactivé
+    /// par défaut) + jeton de COMPTE mémorisé ; sinon AUCUN appel externe. Cache mémoire vidé à la purge.
+    let plexPeople: PlexPersonProfileService
 
     private let vault = CredentialsVault()
 
@@ -68,9 +71,18 @@ final class AppContainer: ObservableObject {
         self.repository = repo
         self.m3u = m3uSource
         self.catalogSync = CatalogSyncService(repository: repo, catalog: catalog, m3u: m3uSource)
-        self.plexAccess = PlexActiveAccessModel(resolve: {
+        let accessModel = PlexActiveAccessModel(resolve: {
             PlexActiveAccessFactory.make(store: plexStore, consent: consent)
         })
+        self.plexAccess = accessModel
+        // Seul le jeton de COMPTE (Keychain, lu à la demande) peut partir vers le service de métadonnées ;
+        // jamais le jeton d'accès d'un serveur.
+        let people = PlexPersonProfileService(
+            api: PlexPeopleAPI(clientId: PlexClientIdentifier.current),
+            accountToken: { plexStore.plexAccountToken })
+        self.plexPeople = people
+        // Tout changement d'identité Plex (bascule/retrait/reconnexion/purge) vide les biographies en mémoire.
+        accessModel.onIdentityChange = { [weak people] in people?.clearCache() }
 
         let vault = self.vault
         // Résolution source-neutre : Xtream (`__cred__`) et Plex (`plex:<serverId>`, jeton relu au
@@ -205,6 +217,8 @@ final class AppContainer: ObservableObject {
     private func wipePlexIdentityAndCaches() {
         PlexDataPurge.wipe(store: plexStore, consent: consent)
         PlexImageMemoryCache.shared.removeAll()
+        plexPeople.clearCache()                     // biographies en mémoire (loi 25)
+        PlexActorMetadataOptIn.reset()              // l'option redevient « désactivée »
         plexAccess.refresh()
     }
 

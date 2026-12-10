@@ -48,8 +48,40 @@ final class PlexProviderTests: XCTestCase {
         let person = PlexPerson(tagKey: "4001", tag: "Acteur", role: nil, thumbPath: nil)
         let items = try await makeProvider(api).actorTitles(person, across: libs)
         XCTAssertEqual(items.map(\.ratingKey), ["10", "11", "20"])           // fusionné, dédoublonné
-        XCTAssertEqual(api.actorCalls.map { $0.sectionKey }, ["1", "2"])         // 1 requête / bibliothèque
+        XCTAssertEqual(api.actorCalls.map { $0.sectionKey }.sorted(), ["1", "2"])  // 1 requête / bibliothèque (parallèle)
         XCTAssertEqual(api.actorCalls.map { $0.tagKey }, ["4001", "4001"])
+    }
+
+    func testActorTitlesSortedByYearDescendingNoYearLast() async throws {
+        let api = FakePlexAPI()
+        api.actorResults["1"] = dto("""
+        {"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"movie","title":"Sans année"},
+        {"ratingKey":"2","type":"movie","title":"Vieux","year":1999},
+        {"ratingKey":"3","type":"movie","title":"Récent","year":2021}]}}
+        """)
+        api.actorResults["2"] = dto(#"{"MediaContainer":{"Metadata":[{"ratingKey":"4","type":"show","title":"Milieu","year":2010},{"ratingKey":"2","type":"movie","title":"Doublon","year":1999}]}}"#)
+        let libs = [PlexLibrary(id: "1", title: "Films", type: .movie),
+                    PlexLibrary(id: "2", title: "Séries", type: .show)]
+        let person = PlexPerson(tagKey: "4001", tag: "Acteur", role: nil, thumbPath: nil)
+        let items = try await makeProvider(api).actorTitles(person, across: libs)
+        XCTAssertEqual(items.map(\.ratingKey), ["3", "4", "2", "1"])
+    }
+
+    func testActorTitlesCappedPerLibrary() async throws {
+        let api = FakePlexAPI()
+        let many = (1...250).map { #"{"ratingKey":"\#($0)","type":"movie","title":"T\#($0)","year":2000}"# }.joined(separator: ",")
+        api.actorResults["1"] = dto(#"{"MediaContainer":{"Metadata":[\#(many)]}}"#)
+        let person = PlexPerson(tagKey: "4001", tag: "Acteur", role: nil, thumbPath: nil)
+        let items = try await makeProvider(api).actorTitles(person, across: [PlexLibrary(id: "1", title: "F", type: .movie)])
+        XCTAssertEqual(items.count, PlexProvider.actorTitlesPerLibraryCap)
+    }
+
+    func testSeriesCastReadsRolesFromMetadata() async throws {
+        let api = FakePlexAPI()
+        api.metadataResult = dto(#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"show","title":"S","Role":[{"id":1,"tag":"Ana","filter":"actor=77","tagKey":"abc123"}]}]}}"#)
+        let cast = try await makeProvider(api).seriesCast(ratingKey: "9")
+        XCTAssertEqual(cast.map(\.tagKey), ["77"])
+        XCTAssertEqual(cast.first?.metadataKey, "abc123")
     }
 
     func testActorTitlesSkipsFailingLibraryButSurfacesExpiredToken() async throws {
@@ -148,7 +180,17 @@ final class FakePlexAPI: PlexAPIProtocol, @unchecked Sendable {
     var childrenResults: [String: MediaContainerDTO] = [:]
     var actorResults: [String: MediaContainerDTO] = [:]
     var actorErrors: [String: Error] = [:]
-    var actorCalls: [(sectionKey: String, tagKey: String)] = []
+    private let callsLock = NSLock()
+    private var _actorCalls: [(sectionKey: String, tagKey: String)] = []
+    /// Lecture/écriture verrouillées : `actorTitles` interroge les bibliothèques en parallèle.
+    var actorCalls: [(sectionKey: String, tagKey: String)] {
+        callsLock.lock(); defer { callsLock.unlock() }
+        return _actorCalls
+    }
+    private func recordActorCall(_ call: (sectionKey: String, tagKey: String)) {
+        callsLock.lock(); defer { callsLock.unlock() }
+        _actorCalls.append(call)
+    }
     var timelineCalls: [(ratingKey: String, timeMs: Int, state: PlexPlaybackState, durationMs: Int)] = []
 
     func hubs() async throws -> MediaContainerDTO {
@@ -165,7 +207,7 @@ final class FakePlexAPI: PlexAPIProtocol, @unchecked Sendable {
     }
     func search(_ q: String) async throws -> MediaContainerDTO { searchResult }
     func actorTitles(sectionKey: String, tagKey: String) async throws -> MediaContainerDTO {
-        actorCalls.append((sectionKey, tagKey))
+        recordActorCall((sectionKey, tagKey))
         if let error = actorErrors[sectionKey] { throw error }
         return actorResults[sectionKey] ?? MediaContainerDTO()
     }

@@ -1,6 +1,6 @@
 # Politique de confidentialité — PeachTV+ (iOS/iPadOS)
 
-*Dernière mise à jour : 2026-11-13. Brouillon à héberger sur une URL publique (exigée par
+*Dernière mise à jour : 2026-12-10. Brouillon à héberger sur une URL publique (exigée par
 App Store Connect et par la revue). Adapté de la politique Android, aligné sur la **loi 25**
 (Québec) et le **RGPD**.*
 
@@ -21,9 +21,26 @@ nous n'avons d'ailleurs aucun serveur. **Aucun suivi publicitaire, aucune analys
 | Favoris, positions de lecture, chaînes masquées | confort d'usage | base locale | Non |
 | Fichiers téléchargés | lecture hors-ligne | stockage local de l'app | Non |
 | Consentement HTTP par serveur | garde-fou « HTTPS d'abord » | `UserDefaults` (aucun secret) | Non |
+| Serveurs Plex (adresse, jeton d'accès par serveur) et jeton de compte plex.tv *(facultatifs)* | parcourir **votre** bibliothèque Plex | **Trousseau (Keychain)** chiffré de l'appareil | Jeton d'accès : uniquement vers **votre** serveur Plex. Jeton de compte : vers plex.tv (découverte des serveurs) et, **seulement si vous activez l'option ci-dessous**, vers le service de métadonnées de Plex |
+| Option « Biographie des acteurs (Plex) » | afficher bio, dates et photo d'un acteur | `UserDefaults` (un simple oui/non, aucun secret) | Voir la section suivante |
 
 Aucune de ces données ne quitte votre appareil, sauf les **requêtes vers le serveur IPTV que
 vous configurez** (indispensables pour lire les flux). Nous n'y avons aucun accès.
+
+## Fiches d'acteurs Plex (option, désactivée par défaut)
+
+Si vous utilisez Plex et activez **Réglages > Plex > « Biographie des acteurs (Plex) »**, l'ouverture
+d'une fiche acteur envoie à **Plex** (service de métadonnées `discover.provider.plex.tv`, même
+fournisseur que plex.tv) : **l'identifiant de la personne** (fourni par votre serveur) et **le jeton
+de votre compte Plex** que vous avez choisi de mémoriser, ainsi que l'identifiant aléatoire de
+l'appareil que l'app utilise déjà pour plex.tv. **Rien d'autre** : ni jeton de serveur, ni adresse ou
+nom de serveur, ni titres regardés, ni contenu de votre bibliothèque. En retour, l'app reçoit la
+biographie, les dates et la photo de l'acteur ; elles sont gardées **en mémoire seulement** (jamais
+écrites sur le disque) et disparaissent à la fermeture de l'app ou avec « Effacer les données Plex ».
+Sans cette option, ou sans jeton de compte mémorisé, **aucun appel** n'est fait à ce service : la fiche
+n'affiche que la photo et les titres de votre bibliothèque. La photo d'un acteur peut être chargée
+depuis un domaine plex.tv, sans jeton. Quand vous lisez un flux via le relais de Plex, le trafic transite
+par l'infrastructure de Plex, soumise à sa propre politique de confidentialité.
 
 ## Ce que nous **ne** faisons **pas**
 

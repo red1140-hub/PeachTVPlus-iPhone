@@ -788,5 +788,30 @@ Fiche : [`superpowers/specs/2026-12-09-m3u-source-portage.md`](superpowers/specs
   **Risques acceptés / à auditer** : hash `channelId` tronqué non salé d'une URL à jeton (GRDB) ;
   SSRF LAN via flux/logos d'une playlist hostile (parité Android).
 
+## Plex — fiche acteur enrichie (lot D2, hôte tiers `discover.provider.plex.tv`)
+
+Fiche : [`superpowers/specs/2026-12-10-plex-finitions-portage.md`](superpowers/specs/2026-12-10-plex-finitions-portage.md) §3.4.
+- **Opt-in explicite** : case Réglages > Plex « Biographie des acteurs (Plex) », **désactivée par défaut**
+  (`UserDefaults`, booléen sans secret, remis à zéro par « Effacer les données Plex »). Sans la case **ou** sans
+  jeton de COMPTE mémorisé : **aucun appel** externe (fiche = photo serveur + filmographie).
+- **Jeton** : uniquement le jeton de compte plex.tv (Keychain, lu à la demande par `PlexPersonProfileService`),
+  en en-tête `X-Plex-Token`. **Jamais** le jeton d'accès d'un serveur, ni email/nom/nom de serveur/titres.
+  Requête : `GET https://discover.provider.plex.tv/library/people/<tagKey>` ; en-têtes `Accept`,
+  `X-Plex-Client-Identifier`, `X-Plex-Token` seulement.
+- **Bornes** (`PlexPeopleAPI`) : hôte constant, https seul, `tagKey` `^[A-Za-z0-9_-]{1,64}$`, redirections
+  refusées (`PlexRedirectGuard`), session sans cache (`PlexSession.uncached`), délai total 6 s, réponse ≤ 256 Kio
+  (lecture en flux, coupée au dépassement), bio ≤ 4 000 car., dates `yyyy-MM-dd` strictes, âge/format en UTC,
+  aucun `TrustAll`. Journal : code HTTP seulement (jamais `tagKey`, nom, URL).
+- **Photos distantes** : `PlexRemoteImagePolicy` (https, `plex.tv`/`*.plex.tv`, sans userinfo, port 443, **sans
+  jeton**). Contenu tiers affiché en `Text(verbatim:)`.
+- **Cache** : mémoire seulement (64 entrées), vidé par `purgeAllPlexData` / retrait de la dernière liste,
+  à **tout changement d'identité Plex** (`PlexActiveAccessModel.onIdentityChange` : bascule, retrait,
+  reconnexion), et dès qu'un appel `profile(tagKey:)` constate la case décochée ou le jeton de compte oublié ;
+  une réponse arrivant après un vidage n'est pas réinsérée (compteur de génération). Jamais GRDB / fichier /
+  UserDefaults.
+- **Accepté** : les photos `Role.thumb` absolues (`metadata-static.plex.tv`) sont chargées **sans jeton** même
+  sans l'option (comme le client Plex officiel) : Plex voit l'IP et l'image demandée, rien d'autre. Redirection
+  *même hôte/même port* tolérée par `PlexRedirectGuard` (https→http et autre hôte refusés).
+
 *Document maintenu par le spécialiste sécurité iOS. Toute décision de sécurité PeachTV+ iOS
 est consignée ici et reflétée dans la checklist M2 / revue avant release.*

@@ -109,26 +109,61 @@ final class PlexProvider: MediaProvider, @unchecked Sendable {
         return (movies, shows)
     }
 
-    /// Titres d'un acteur : une requête `?actor=<tagKey>` **par bibliothèque**, résultats fusionnés
-    /// et dédoublonnés par `ratingKey`. Une bibliothèque en panne est ignorée, sauf jeton expiré
-    /// (remonté) — les autres bibliothèques restent affichables.
+    /// Plafond de titres d'un acteur **par bibliothèque** (aligné Android : 200).
+    static let actorTitlesPerLibraryCap = 200
+
+    /// Titres d'un acteur : une requête `?actor=<tagKey>` **par bibliothèque**, **en parallèle**, plafonnée à
+    /// 200 titres par bibliothèque. Fusion dans l'ordre des bibliothèques, dédoublonnage par `ratingKey`, puis
+    /// tri par **année décroissante** (sans année en dernier, ordre d'origine conservé à égalité). Une
+    /// bibliothèque en panne est ignorée, sauf jeton expiré (remonté) — les autres restent affichables.
     func actorTitles(_ person: PlexPerson, across libraries: [PlexLibrary]) async throws -> [PlexItem] {
-        var seen = Set<String>()
-        var result: [PlexItem] = []
-        for library in libraries {
-            let dto: MediaContainerDTO
-            do {
-                dto = try await api.actorTitles(sectionKey: library.id, tagKey: person.tagKey)
-            } catch PlexError.tokenExpired {
-                throw PlexError.tokenExpired
-            } catch {
-                continue
+        let cap = Self.actorTitlesPerLibraryCap
+        let results: [Int: [PlexItem]] = try await withThrowingTaskGroup(of: (Int, [PlexItem]?).self) { group in
+            for (index, library) in libraries.enumerated() {
+                group.addTask {
+                    do {
+                        let dto = try await self.api.actorTitles(sectionKey: library.id, tagKey: person.tagKey)
+                        return (index, Array(PlexMapping.items(dto).prefix(cap)))
+                    } catch PlexError.tokenExpired {
+                        throw PlexError.tokenExpired
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        return (index, nil)       // bibliothèque en panne : ignorée
+                    }
+                }
             }
-            for item in PlexMapping.items(dto) where seen.insert(item.ratingKey).inserted {
-                result.append(item)
+            var out: [Int: [PlexItem]] = [:]
+            for try await (index, items) in group {
+                if let items { out[index] = items }
+            }
+            return out
+        }
+        var seen = Set<String>()
+        var merged: [PlexItem] = []
+        for index in libraries.indices {
+            for item in results[index] ?? [] where seen.insert(item.ratingKey).inserted {
+                merged.append(item)
             }
         }
-        return result
+        return Self.sortedByYearDescending(merged)
+    }
+
+    /// Tri stable par année décroissante ; sans année = en dernier. Pur (testé).
+    static func sortedByYearDescending(_ items: [PlexItem]) -> [PlexItem] {
+        items.enumerated().sorted { l, r in
+            switch (l.element.year, r.element.year) {
+            case let (a?, b?) where a != b: return a > b
+            case (nil, _?):                 return false
+            case (_?, nil):                 return true
+            default:                        return l.offset < r.offset
+            }
+        }.map(\.element)
+    }
+
+    /// Distribution d'une série (rôles de `/library/metadata/<id>`), meilleur effort côté UI.
+    func seriesCast(ratingKey: String) async throws -> [PlexPerson] {
+        PlexMapping.cast(try await api.metadata(ratingKey: ratingKey))
     }
 
     // MARK: - Lecture / téléchargement (direct play)

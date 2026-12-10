@@ -88,8 +88,23 @@ struct PlexPerson: Identifiable, Equatable {
     let tag: String             // nom de l'acteur
     let role: String?           // personnage
     let thumbPath: String?
+    /// Identifiant de la personne dans le service de métadonnées Plex (JSON `tagKey`). Valeur par défaut :
+    /// les `init` existants (tests) restent valides. Non validé ici : `PlexPeopleAPI` le valide.
+    var metadataKey: String? = nil
+    /// Photo **absolue** annoncée par le serveur, déjà filtrée par `PlexRemoteImagePolicy` (https plex.tv).
+    var remoteThumb: URL? = nil
 
     var id: String { tagKey }
+}
+
+/// Profil enrichi d'une personne (bio + dates + photo), issu du service de métadonnées Plex. **Mémoire
+/// seulement** : jamais persisté (ni GRDB, ni fichier, ni UserDefaults). Textes = données hostiles.
+struct PlexPersonProfile: Equatable, Sendable {
+    var name: String?
+    var thumbURL: URL?
+    var summary: String?
+    var birthday: Date?
+    var deathday: Date?
 }
 
 /// Fichier source d'un média (direct play / téléchargement). `key` = chemin relatif serveur.

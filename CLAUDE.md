@@ -181,8 +181,9 @@ du mapping et des écrans est dans `docs/PORT-SPEC.md`. Résumé des exigences n
   direct play + write-back `/:/timeline`, **multi-serveurs** (un serveur actif), **jeton en Keychain par
   serveur**, consentement HTTP par hôte, **purge loi 25**. Erreurs : `PlexError.tokenExpired` (401 seulement →
   action « Corriger ») ≠ `PlexError.accessDenied` (402/403/451 d'un serveur : pas d'abonnement/accès non
-  autorisé → message + « Réessayer », **sans** « Corriger »). Restent à faire (lot D) : fiche acteur enrichie,
-  recherche multi-serveurs, connexions parallèles + relais, liaison PIN plex.tv (optionnelle).
+  autorisé → message + « Réessayer », **sans** « Corriger »). Fiche acteur enrichie (D2, à valider par la CI) : en-tête photo + bio + dates via `discover.provider.plex.tv`
+  **opt-in** (Réglages, désactivé par défaut + jeton de COMPTE mémorisé, sinon aucun appel), distribution sur la fiche
+  série, filmographie parallèle/plafonnée/triée. Restent à faire (lot D) : recherche multi-serveurs, connexions parallèles + relais, liaison PIN plex.tv (optionnelle).
 
 ## Sécurité (voir `docs/security.md`)
 
